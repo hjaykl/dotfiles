@@ -494,10 +494,31 @@ escape() {
   if [ "${FZF_INPUT_STATE:-}" = hidden ]; then echo abort; else browse; fi
 }
 
+# The row of the worktree the popup was opened from (it starts in the
+# focused pane's folder): the closest worktree containing it, as a 1-based
+# row number, or 0. Reads the rows on stdin.
+here_row() {
+  awk -F'\t' -v a="$PWD" -v b="$(pwd -P)" '
+    $1 == "wt" {
+      p = $3
+      if (a == p || index(a, p "/") == 1 || b == p || index(b, p "/") == 1)
+        if (length(p) > best) { best = length(p); n = NR }
+    }
+    END { print n + 0 }'
+}
+
 main() {
   export WT_UI_NOTE_FILE="${WT_UI_NOTE_FILE:-$(mktemp -t wt-ui)}"
-  local s="$SELF"
+  local s="$SELF" list here start
   rm -f "$WT_UI_NOTE_FILE.sock"
+  # Start on the worktree you opened the popup from, so n (new) and enter
+  # act on that repo rather than whichever sorts first.
+  list=$(rows)
+  here=$(printf '%s\n' "$list" | here_row)
+  # On the first load (start fires before the rows are read); unbound after,
+  # so the 2 s refresh doesn't move the cursor back.
+  local first_load="unbind(load)"
+  [ "$here" -gt 0 ] && first_load="pos($here)+unbind(load)"
   # exec: the popup's program is then fzf, not bash. Rex's sidebar ignores
   # titles that shells set ("Prefer generated titles"), so only a title set
   # while fzf runs is shown: set here, just after the exec (and on every
@@ -506,6 +527,7 @@ main() {
   exec fzf --ansi --no-sort --tiebreak=index --layout=reverse --no-input \
     --listen="$WT_UI_NOTE_FILE.sock" \
     --bind="start:execute-silent($s ticker >/dev/null 2>&1 &)" \
+    --bind="load:$first_load" \
     --delimiter=$'\t' --with-nth=6.. --prompt='> ' \
     --header="$(header)" --header-first \
     --preview="$s preview {3} {4} {5}" --preview-window='right,45%,wrap' \
@@ -521,7 +543,7 @@ main() {
     --bind="t:execute-silent($s toggle-agents)+reload($s rows)" \
     --bind="o:execute-silent($s toggle-all)+transform-header($s header)+reload($s rows)" \
     --bind="r:transform-header($s header)+reload($s rows)" \
-    < <(rows) >/dev/null
+    < <(printf '%s\n' "$list") >/dev/null
 }
 
 case "${1:-}" in
@@ -532,6 +554,7 @@ case "${1:-}" in
   new) shift; new "$@" ;;
   new-guard) shift; new_guard "$@" ;;
   enter) shift; enter "$@" ;;
+  here-row) here_row ;;
   new-mode) shift; new_mode "$@" ;;
   escape) escape ;;
   rm) shift; rm_worktree "$@"; true ;;
