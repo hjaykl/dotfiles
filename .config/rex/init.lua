@@ -84,42 +84,46 @@ local function close_popups(name)
   return closed
 end
 
+local function open_popup(ctx, name, title, command, env)
+  if close_popups(name) then
+    return
+  end
+  local foreground = focused_process(ctx)
+  local argv = command
+  if type(command) == "function" then
+    argv = command(foreground)
+  end
+  -- REX_CLIENT: rex commands the popup runs (such as switching session)
+  -- act on the app the key was pressed in.
+  local popup_env = { unpack(env or {}) }
+  if ctx.client_id then
+    popup_env[#popup_env + 1] = "REX_CLIENT=" .. ctx.client_id
+  end
+  local layer, err = rex.session.new_layer{
+    bounds = { x = 0, y = 0, w = 1, h = 1 },
+    focus = true,
+    layout = rex.layout.block{
+      flavor = shell,
+      label = name,
+      options = {
+        command = popup_command(argv, popup_env, (title:gsub(" %->.*$", ""))),
+        cwd = foreground.cwd,
+      },
+    },
+  }
+  if err ~= nil then
+    error(err, 0)
+  end
+  return layer
+end
+
 local function popup(name, title, key, command, env)
   rex.action{
     name = name,
     title = title,
     category = "Workflow",
     run = function(ctx)
-      if close_popups(name) then
-        return
-      end
-      local foreground = focused_process(ctx)
-      local argv = command
-      if type(command) == "function" then
-        argv = command(foreground)
-      end
-      -- REX_CLIENT: rex commands the popup runs (such as switching session)
-      -- act on the app the key was pressed in.
-      local popup_env = { unpack(env or {}) }
-      if ctx.client_id then
-        popup_env[#popup_env + 1] = "REX_CLIENT=" .. ctx.client_id
-      end
-      local layer, err = rex.session.new_layer{
-        bounds = { x = 0, y = 0, w = 1, h = 1 },
-        focus = true,
-        layout = rex.layout.block{
-          flavor = shell,
-          label = name,
-          options = {
-            command = popup_command(argv, popup_env, (title:gsub(" %->.*$", ""))),
-            cwd = foreground.cwd,
-          },
-        },
-      }
-      if err ~= nil then
-        error(err, 0)
-      end
-      return layer
+      return open_popup(ctx, name, title, command, env)
     end,
   }
   rex.bind(key, name)
@@ -135,9 +139,111 @@ local function picker(margin)
   }
 end
 
-popup("pick_files", "Files -> nvim", "cmd+o", { "nvim-pick-files" }, picker("15%,10%"))
-popup("pick_buffers", "Buffers -> nvim", "cmd+/", { "nvim-pick-buffers" }, picker("15%,10%"))
-popup("grep", "Grep -> nvim", "cmd+s", { "nvim-grep" }, picker("7%,5%"))
+-- Files and buffers are picked in Rex's own palette (rex.ui.pick) rather
+-- than an fzf popup. The palette takes a fixed list of at most 2,000 items,
+-- with no preview.
+
+-- Run one of the ~/.bin scripts for the action's session and return what it
+-- printed. Not in a popup, so NVIM_POPUP and REX_BLOCK are cleared.
+local function script(ctx, argv, cwd)
+  local home = os.getenv("HOME") or ""
+  local result, err = rex.exec(argv, {
+    cwd = cwd,
+    timeout = 20,
+    env = {
+      REX_SESSION = ctx.session_id,
+      REX_BLOCK = false,
+      NVIM_POPUP = false,
+      PATH = home .. "/.bin:" .. home .. "/.local/bin:/opt/homebrew/bin:"
+        .. (os.getenv("PATH") or "/usr/bin:/bin"),
+    },
+  })
+  if not result then
+    error(err, 0)
+  end
+  if not result.ok then
+    error(result.stderr ~= "" and result.stderr or (argv[1] .. " failed"), 0)
+  end
+  return result.stdout
+end
+
+local PICK_LIMIT = 2000
+
+-- cmd+o: a file under the focused pane's folder, opened in the session's
+-- nvim. A folder with more files than the palette takes gets the fzf popup
+-- (nvim-pick-files) instead. `file=PATH` opens that file without asking.
+rex.action{
+  name = "pick_files",
+  title = "Files -> nvim",
+  category = "Workflow",
+  args = { file = "string?" },
+  run = function(ctx, args)
+    local cwd = focused_process(ctx).cwd
+    if not cwd then
+      error("pick_files: no focused terminal", 0)
+    end
+    local file = args.file
+    if not file then
+      local items = {}
+      local listed = script(ctx, {
+        "fd", "--type", "f", "--hidden", "--no-ignore-vcs",
+        "--exclude", ".git", "--exclude", "node_modules",
+      }, cwd)
+      for path in listed:gmatch("[^\n]+") do
+        items[#items + 1] = { id = path, icon = "document" }
+        if #items > PICK_LIMIT then
+          return open_popup(ctx, "pick_files", "Files -> nvim", { "nvim-pick-files" }, picker("15%,10%"))
+        end
+      end
+      file = rex.ui.pick{
+        title = "Files",
+        placeholder = "Open in nvim",
+        items = items,
+      }
+      if file == nil then
+        return
+      end
+    end
+    script(ctx, { "nvr", file }, cwd)
+  end,
+}
+rex.bind("cmd+o", "pick_files")
+
+-- cmd+/: a buffer of the session's nvim, most recently used first. Nothing
+-- happens when no nvim is running. `buffer=NUMBER` switches without asking.
+rex.action{
+  name = "pick_buffers",
+  title = "Buffers -> nvim",
+  category = "Workflow",
+  args = { buffer = "integer?" },
+  run = function(ctx, args)
+    local buffer = args.buffer
+    if not buffer then
+      local items = {}
+      for line in script(ctx, { "nvim-pick-buffers", "list" }):gmatch("[^\n]+") do
+        local bufnr, name = line:match("^(%d+)\t([^\t]*)")
+        if bufnr then
+          items[#items + 1] = { id = bufnr, title = name, icon = "document" }
+        end
+      end
+      if #items == 0 then
+        return
+      end
+      buffer = rex.ui.pick{
+        title = "Buffers",
+        placeholder = "Switch to in nvim",
+        items = items,
+      }
+      if buffer == nil then
+        return
+      end
+    end
+    script(ctx, { "nvim-pick-buffers", "switch", tostring(buffer) })
+  end,
+}
+rex.bind("cmd+/", "pick_buffers")
+
+popup("grep","Grep -> nvim", "cmd+s", { "nvim-grep" }, picker("7%,5%"))
 
 -- Worktrees as sessions (~/.bin/wt-ui, on ~/.bin/wt): the repos open in any
 -- session, by worktree; go to one, make one, remove one. Usable from any

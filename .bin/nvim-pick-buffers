@@ -1,35 +1,30 @@
 #!/usr/bin/env bash
-# fzf picker for open buffers in the session's nvim-server.
+# The open buffers of the session's nvim-server, for Rex's cmd+/ picker
+# (pick_buffers in .config/rex/init.lua, which shows them in Rex's palette).
 # Data + buffer-switch logic lives in nvim's lua/picker_rpc.lua; this script
-# drives fzf and ferries bufnr / selection across the socket.
+# ferries the list and the choice across the socket.
 #
-# fzf takes over this process (exec) and hands the choice back to
-# `nvim-pick-buffers switch` (become), so the popup's program is fzf and
-# Rex's sidebar shows its title (see nvim-pick-files).
+#   nvim-pick-buffers list           BUFNR<tab>NAME<tab>PATH per buffer, most
+#                                    recently used first
+#   nvim-pick-buffers switch BUFNR   show that buffer, and bring nvim into view
 set -euo pipefail
 . "$HOME/.bin/lib/nvim-session.sh"
 
 # Only the session's running nvim has buffers: with none running, there is
-# nothing to pick, so close (no new nvim, unlike the file pickers).
+# nothing to list or switch to (no new nvim, unlike the file picker).
 sock=$(nvs_sock 2>/dev/null) || exit 0
 nvs_alive "$sock" || exit 0
 
-if [ "${1:-}" = switch ]; then # switch BUFNR
-  bufnr=${2:-}
-  [ -n "$bufnr" ] || exit 0
-  nvs_focus
-  nvim --server "$sock" --remote-send "<C-\\><C-N>:lua require'picker_rpc'.switch_buffer($bufnr)<CR>" </dev/null
-  exit 0
-fi
-
-list=$(nvim --server "$sock" --remote-expr 'v:lua.require("picker_rpc").buffer_list()' </dev/null 2>/dev/null) ||
-  nvs_die "nvim-pick-buffers: failed to query nvim"
-[ -n "$list" ] || exit 0
-
-TAB=$'\t'
-exec fzf \
-  --delimiter="$TAB" \
-  --with-nth=2 \
-  --preview 'bat --color=always --style=numbers --line-range=:200 {3} 2>/dev/null' \
-  --bind 'enter:become(nvim-pick-buffers switch {1})' \
-  < <(printf '%s\n' "$list")
+case "${1:-}" in
+  list)
+    nvim --server "$sock" --remote-expr 'v:lua.require("picker_rpc").buffer_list()' </dev/null 2>/dev/null ||
+      nvs_die "nvim-pick-buffers: failed to query nvim"
+    ;;
+  switch)
+    bufnr=${2:-}
+    [ -n "$bufnr" ] || exit 0
+    nvs_focus
+    nvim --server "$sock" --remote-send "<C-\\><C-N>:lua require'picker_rpc'.switch_buffer($bufnr)<CR>" </dev/null
+    ;;
+  *) echo "usage: nvim-pick-buffers list | switch BUFNR" >&2; exit 1 ;;
+esac
