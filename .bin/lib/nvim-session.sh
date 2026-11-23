@@ -52,19 +52,29 @@ nvs_rex_window() {
   printf '%s' "$win"
 }
 
-# Focus a block and make the Rex app show its window. `rex focus` alone moves
-# the session's focus but leaves the app on the tab it was showing.
+# Focus a window and make the Rex app show it. `rex focus` alone moves the
+# session's focus but leaves the app on the tab it was showing.
+nvs_rex_show_window() {
+  local win="$1" sess client
+  sess=$(nvs_session) || return 1
+  rex focus -s "$sess" "$win" >/dev/null 2>&1 || return 1
+  for client in $(rex client ls --json 2>/dev/null | jq -r --arg s "$sess" \
+    '.clients[] | select(.info.kind == "app" and any(.session_ids[]?; . == $s)) | .client_id'); do
+    rex -C "$client" do session.select session_id="$sess" window_id="$win" >/dev/null 2>&1 || true
+  done
+  return 0
+}
+
+# The same for a block: focus it and show its window.
 nvs_rex_show() {
-  local block="$1" sess win client
+  local block="$1" sess win
   sess=$(nvs_session) || return 1
   rex focus -s "$sess" "$block" >/dev/null 2>&1 || return 1
   win=$(rex window ls -s "$sess" --json 2>/dev/null | jq -r --arg b "$block" \
     'first(.windows[] | select(any(.layers[].blocks[]?; .block_id == $b)) | .window_id) // empty')
   [ -n "$win" ] || return 0
-  for client in $(rex client ls --json 2>/dev/null | jq -r --arg s "$sess" \
-    '.clients[] | select(.info.kind == "app" and any(.session_ids[]?; . == $s)) | .client_id'); do
-    rex -C "$client" do session.select session_id="$sess" window_id="$win" >/dev/null 2>&1 || true
-  done
+  nvs_rex_show_window "$win"
+  rex focus -s "$sess" "$block" >/dev/null 2>&1 || true
   return 0
 }
 

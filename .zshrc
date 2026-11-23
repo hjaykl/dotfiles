@@ -106,7 +106,7 @@ fi
 export PATH="$HOME/.local/bin:$HOME/.bin:$PATH"
 
 # In Rex, `nvim` is the session's nvim-server (socket for the pickers,
-# sidebars and Hunk); if one is already running, plain nvim.
+# popups and Hunk); if one is already running, plain nvim.
 nvim() {
   if [[ -n $REX_SESSION ]]; then
     nvim-server "$@"

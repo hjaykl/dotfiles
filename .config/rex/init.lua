@@ -234,25 +234,17 @@ popup("grep", "Grep -> nvim", "cmd+s", { "nvim-grep" }, { 0.07, 0.05 })
 -- session.
 popup("worktrees", "Worktrees", "cmd+;", { "wt-ui" }, { 0.10, 0.06 })
 
--- Sidebars: one block per session, shown as a split beside the focused
--- block, on the left. The key brings it to the tab you are in, or hides it if it is
--- already there. Hiding detaches the block, so the program keeps running and
--- comes back as you left it; quitting the program ends it, and the next press
--- starts a new one in the focused block's directory.
---
--- They open at half the width: the Rex app resets every new split to half
--- whatever ratio it is created with, so asking for less only makes it jump.
--- Files opened from them go to the session's nvim and the sidebar stays.
+-- Yazi and Lazygit are popups too, and start anew each time. Opening a file
+-- from either (nvr, lazygit-edit), or a Hunk review from Lazygit, closes the
+-- popup and goes there.
 
-local function find_block(label)
-  local list = rex.session.list_blocks{}
-  for _, block in ipairs(list and list.blocks or {}) do
-    if block.label == label then
-      return block
-    end
-  end
-  return nil
-end
+-- Started from the nvim block, Yazi opens on the file being edited.
+popup("yazi", "Yazi", "cmd+e", function(foreground)
+  local from_nvim = (foreground.name or ""):lower() == "nvim"
+  return { "nvim-yazi", foreground.cwd or "", from_nvim and "nvim" or "" }
+end, { 0.10, 0.08 })
+
+popup("lazygit", "Lazygit", "cmd+g", { "lazygit" }, { 0.05, 0.04 })
 
 local function window_of(block_id)
   local list = rex.session.list_blocks{}
@@ -263,107 +255,6 @@ local function window_of(block_id)
   end
   return nil
 end
-
--- Sidebars share the left of the tab: showing one hides any other sidebar in
--- this tab and takes its place.
-local sidebars = {}
-
-local function placed_sidebar_in(window_id, except)
-  local list = rex.session.list_blocks{}
-  for _, block in ipairs(list and list.blocks or {}) do
-    if sidebars[block.label] and block.label ~= except
-      and block.placement == "placed" and block.window_id == window_id then
-      return block
-    end
-  end
-  return nil
-end
-
--- `command` is a function of the focused process that returns the argv.
-local function sidebar(name, title, key, command)
-  sidebars[name] = true
-  rex.action{
-    name = name,
-    title = title,
-    category = "Workflow",
-    run = function(ctx)
-      if not ctx.block_id then
-        error(name .. ": no focused block", 0)
-      end
-      local window_id = window_of(ctx.block_id)
-      local block = find_block(name)
-
-      -- Already in this tab: hide it.
-      if block and block.placement == "placed" and block.window_id == window_id then
-        local _, err = rex.session.detach_block{ block_id = block.block_id }
-        if err ~= nil then
-          error(err, 0)
-        end
-        return
-      end
-
-      -- Another sidebar here: put this one beside it, then hide it, so this
-      -- one ends up in its place.
-      local other = placed_sidebar_in(window_id, name)
-      local anchor = other and other.block_id or ctx.block_id
-
-      if not block then
-        local foreground = focused_process(ctx)
-        local _, err = rex.session.new_split{
-          anchor_id = anchor,
-          direction = "horizontal",
-          side = "before",
-          ratio = 0.5,
-          focus = true,
-          layout = rex.layout.block{
-            flavor = shell,
-            label = name,
-            options = {
-              -- NVIM_POPUP empty: opening a file must not close the sidebar.
-              command = popup_command(command(foreground), { "NVIM_POPUP=" }, title),
-              cwd = foreground.cwd,
-            },
-          },
-        }
-        if err ~= nil then
-          error(err, 0)
-        end
-        block = find_block(name)
-      else
-        -- Hidden, or in another tab: bring it here.
-        local _, err = rex.session.move_block{
-          block_id = block.block_id,
-          anchor_block_id = anchor,
-          direction = "horizontal",
-          side = "before",
-          ratio = 0.5,
-        }
-        if err ~= nil then
-          error(err, 0)
-        end
-      end
-
-      if other then
-        rex.session.detach_block{ block_id = other.block_id }
-      end
-      if block then
-        rex.session.focus_block{ block_id = block.block_id }
-      end
-    end,
-  }
-  rex.bind(key, name)
-end
-
--- Started from the nvim block, Yazi opens on the file being
--- edited.
-sidebar("yazi", "Yazi", "cmd+e", function(foreground)
-  local from_nvim = (foreground.name or ""):lower() == "nvim"
-  return { "nvim-yazi", foreground.cwd or "", from_nvim and "nvim" or "" }
-end)
-
-sidebar("lazygit", "Lazygit", "cmd+g", function()
-  return { "lazygit" }
-end)
 
 -- Hunk: the review lives in its own "hunk" tab (the one `hunk-open` uses, so
 -- reviews opened by agents or lazygit's `I` land in the same place).

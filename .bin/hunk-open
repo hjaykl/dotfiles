@@ -23,6 +23,8 @@ sess=$(nvs_session 2>/dev/null) || { EDITOR="$EDITOR_NVR" exec hunk "$@"; }
 for win in $(rex window ls -s "$sess" --json | jq -r '.windows[] | select(.label == "hunk") | .window_id'); do
   rex window close -s "$sess" "$win" >/dev/null 2>&1 || true
 done
-nvs_rex_window hunk "$PWD" true "$HOME/.bin/hunk-open" --run "$@" >/dev/null ||
+win=$(nvs_rex_window hunk "$PWD" true "$HOME/.bin/hunk-open" --run "$@") ||
   nvs_die "hunk-open: couldn't open a window"
 nvs_close_popup
+# From a popup (lazygit's), the app stays on the tab under it: show the review.
+nvs_rex_show_window "$win"
