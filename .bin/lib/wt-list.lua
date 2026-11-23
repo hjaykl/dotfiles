@@ -111,26 +111,6 @@ local function session_entry(s)
   return { id = s.id, label = s.label, state = s.state, agents = s.agents, tabs = s.tabs }
 end
 
--- The folders from ~/.config/wt/roots that are git checkouts.
-local function root_folders()
-  local f = io.open((os.getenv("HOME") or "") .. "/.config/wt/roots")
-  if not f then return {} end
-  local globs = {}
-  for line in f:lines() do
-    line = line:gsub("#.*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
-    if line ~= "" then
-      -- ~ is expanded by the shell only unquoted at the start.
-      globs[#globs + 1] = line:gsub("^~/", '"$HOME"/')
-    end
-  end
-  f:close()
-  if #globs == 0 then return {} end
-  local r = rex.exec({ "/bin/sh", "-c",
-    'for d in ' .. table.concat(globs, " ") .. '; do [ -e "$d/.git" ] && echo "${d%/}"; done' },
-    { timeout = 10 })
-  return r and r.ok and lines(r.stdout) or {}
-end
-
 -- Git's own files are read directly rather than running git: the list is
 -- rebuilt every 2 s while the popup is open, and a git process per repo was
 -- most of its cost. These are the files `git worktree list` reads.

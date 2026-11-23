@@ -44,8 +44,13 @@ echo "==> Installing npm globals..."
 # In beta, with no install script: install the app by hand. Then run
 # "Install Rex for Agents" from its command palette, which adds Rex's skill
 # and a SessionStart hook to Claude Code (~/.claude/settings.json).
+#
+# The config needs the snapshot update channel for now (Settings > General >
+# App Version > Update Channel, then restart the server onto the new build):
+# the cmd+o and cmd+/ pickers use rex.ui.pick (control API revision 17) and
+# the popups rely on layers sized to their bounds, neither yet in preview.
 if [ ! -d "/Applications/Rex Beta.app" ] && [ ! -d /Applications/Rex.app ]; then
-  echo "==> Rex is not installed: install the Rex app, then run 'Install Rex for Agents' in it."
+  echo "==> Rex is not installed: install the Rex app, switch it to the snapshot channel, then run 'Install Rex for Agents' in it."
 fi
 
 # --- Claude Code (main coding agent; config in .claude/) ---
