@@ -56,15 +56,9 @@ end
 
 -- A popup: a floating layer over the window that runs one command and
 -- disappears when it exits. `command` is an argv list, or a function of the
--- focused process that returns one; `env` is a list of "NAME=value".
---
--- Two Rex limitations shape this:
---   * A layer's terminal is as big as the whole window whatever the layer's
---     size, so a smaller layer cuts the program off. The layer therefore
---     covers the window, and a program that should look smaller draws its own
---     inset (see `picker` below).
---   * A layer's default background is drawn see-through. Only cells where
---     the program paints a background colour itself are solid.
+-- focused process that returns one. `margin` is how far the layer sits from
+-- the window's edges, as { vertical, horizontal } fractions of its height
+-- and width.
 --
 -- Its key is a toggle: pressed while the popup is open, it closes it.
 
@@ -84,7 +78,7 @@ local function close_popups(name)
   return closed
 end
 
-local function open_popup(ctx, name, title, command, env)
+local function open_popup(ctx, name, title, command, margin)
   if close_popups(name) then
     return
   end
@@ -95,12 +89,12 @@ local function open_popup(ctx, name, title, command, env)
   end
   -- REX_CLIENT: rex commands the popup runs (such as switching session)
   -- act on the app the key was pressed in.
-  local popup_env = { unpack(env or {}) }
+  local popup_env = {}
   if ctx.client_id then
     popup_env[#popup_env + 1] = "REX_CLIENT=" .. ctx.client_id
   end
   local layer, err = rex.session.new_layer{
-    bounds = { x = 0, y = 0, w = 1, h = 1 },
+    bounds = { x = margin[2], y = margin[1], w = 1 - 2 * margin[2], h = 1 - 2 * margin[1] },
     focus = true,
     layout = rex.layout.block{
       flavor = shell,
@@ -117,26 +111,16 @@ local function open_popup(ctx, name, title, command, env)
   return layer
 end
 
-local function popup(name, title, key, command, env)
+local function popup(name, title, key, command, margin)
   rex.action{
     name = name,
     title = title,
     category = "Workflow",
     run = function(ctx)
-      return open_popup(ctx, name, title, command, env)
+      return open_popup(ctx, name, title, command, margin)
     end,
   }
   rex.bind(key, name)
-end
-
--- fzf pickers: fzf draws itself as a bordered panel inset from the window
--- edges and paints its own background, so it looks like a solid, smaller
--- popup. `margin` is fzf's --margin (vertical,horizontal).
-local function picker(margin)
-  return {
-    "FZF_DEFAULT_OPTS=--margin " .. margin .. " --border rounded"
-      .. " --color bg:#161b22,gutter:#161b22,preview-bg:#161b22,border:#484f58",
-  }
 end
 
 -- Files and buffers are picked in Rex's own palette (rex.ui.pick) rather
@@ -192,7 +176,7 @@ rex.action{
       for path in listed:gmatch("[^\n]+") do
         items[#items + 1] = { id = path, icon = "document" }
         if #items > PICK_LIMIT then
-          return open_popup(ctx, "pick_files", "Files -> nvim", { "nvim-pick-files" }, picker("15%,10%"))
+          return open_popup(ctx, "pick_files", "Files -> nvim", { "nvim-pick-files" }, { 0.15, 0.10 })
         end
       end
       file = rex.ui.pick{
@@ -243,12 +227,12 @@ rex.action{
 }
 rex.bind("cmd+/", "pick_buffers")
 
-popup("grep","Grep -> nvim", "cmd+s", { "nvim-grep" }, picker("7%,5%"))
+popup("grep", "Grep -> nvim", "cmd+s", { "nvim-grep" }, { 0.07, 0.05 })
 
 -- Worktrees as sessions (~/.bin/wt-ui, on ~/.bin/wt): the repos open in any
 -- session, by worktree; go to one, make one, remove one. Usable from any
 -- session.
-popup("worktrees", "Worktrees", "cmd+;", { "wt-ui" }, picker("10%,6%"))
+popup("worktrees", "Worktrees", "cmd+;", { "wt-ui" }, { 0.10, 0.06 })
 
 -- Sidebars: one block per session, shown as a split beside the focused
 -- block, on the left. The key brings it to the tab you are in, or hides it if it is

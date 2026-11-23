@@ -294,24 +294,16 @@ fail() {
   exec "$SELF"
 }
 
-# A confirmation, drawn as a solid panel where fzf's was (same inset and
-# colours as the picker() fzf options in init.lua): the popup layer's default
-# background is see-through, so text must paint its own. Each LINE is
-# "STYLE:text" with STYLE b (bold), r (red), d (dim) or - (plain). Returns
-# the key pressed.
-BG=$'\033[48;2;22;27;34m'
+# A confirmation, drawn as a bordered panel filling the popup, in place of
+# fzf. Each LINE is "STYLE:text" with STYLE b (bold), r (red), d (dim) or
+# - (plain). Returns the key pressed.
+BG=$'\033[49m'
 BORDER=$'\033[38;2;72;79;88m'
 confirm() { # LINE...
-  local size rows cols margin mv mh top left w h r line style text
+  local size rows cols top=0 left=0 w h r line style text
   size=$(stty size </dev/tty 2>/dev/null) || size="24 80"
   rows=${size% *} cols=${size#* }
-  margin=$(printf '%s' "${FZF_DEFAULT_OPTS:-}" | sed -n 's/.*--margin[ =]\([^ ]*\).*/\1/p')
-  margin=${margin:-10%,6%}
-  mv=${margin%%,*} mh=${margin#*,}
-  [ "$mh" = "$margin" ] && mh=$mv
-  top=$(( ${mv%\%} * rows / 100 )) left=$(( ${mh%\%} * cols / 100 ))
-  w=$(( cols - 2 * left )) h=$(( rows - 2 * top ))
-  [ "$w" -ge 20 ] && [ "$h" -ge 6 ] || { top=0 left=0 w=$cols h=$rows; }
+  w=$cols h=$rows
 
   local inner fill
   inner=$(( w - 2 ))
