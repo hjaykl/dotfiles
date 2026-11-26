@@ -18,10 +18,14 @@ setting() {
 }
 
 # `vb` is a Node program and a session is Claude Code. Rex's server, and a tab it opens, do
-# not read ~/.zshrc, so neither is on their PATH the way it is in your own shell. Add the
-# usual places. If node is still missing it came from nvm: use nvm's newest.
-PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
-if ! command -v node >/dev/null 2>&1; then
+# not read ~/.zshrc, so neither is on their PATH the way it is in your own shell.
+#
+# The usual places go at the END of the PATH, so a node that is already there (yours, from
+# nvm, in your own shell) is still the one used. Then check that node really starts: a
+# Homebrew node left behind by an upgrade is found but dies with "Library not loaded". If
+# none starts, use nvm's newest.
+PATH="$PATH:$HOME/.local/bin:/opt/homebrew/bin"
+if ! node -v >/dev/null 2>&1; then
   _n=$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -n 1)
   [ -n "$_n" ] && PATH="$_n:$PATH"
 fi
