@@ -1,0 +1,51 @@
+# Which board this machine's Rex tools use, and how.
+#
+# Copy this file to ~/.config/vb/settings and change the values. It is per machine and is
+# not in this repo: the code next to this file holds no board details, so the same code
+# works with any board.
+#
+#   - One setting per line: name=value. No spaces around the first "=".
+#   - A value may start with ~/ for your home folder.
+#   - Lines starting with # are ignored.
+#   - No secrets here. Those are in the callers file (callers_file, below).
+#
+# vb-as and agent-session read this file every time they run. The palette actions read it
+# each time you use one. The dispatcher reads it once, when it is switched on.
+#
+# The values below are right for a board on this Mac, started from ~/.dotfiles/board.
+
+# The board's address.
+board_url=http://127.0.0.1:4200/api/board
+
+# The `vb` command. `npm ci` in ~/.dotfiles/board puts it here.
+vb=~/.dotfiles/board/node_modules/.bin/vb
+
+# The caller the palette's list of tasks is read as: you.
+me=jacob
+
+# The caller the dispatcher and the sessions act as.
+worker=agent
+
+# Whose tasks may start a session on this machine: owners' ids as the board records them
+# (`vb-as jacob whoami` shows yours), separated by spaces. A task's text becomes instructions
+# that run here, so this list is the safety gate.
+owners=local:user:jacob local:user:foreman
+
+# Where the dispatcher looks for tasks, and the label a task must carry to be started
+# automatically.
+channel=work
+label=run=auto
+
+# Where sessions work: one folder per task, task-<id>, inside this one. Run `claude` in this
+# folder once and accept its trust prompt, or every session will stop at that prompt.
+work_dir=~/Dev/vb-work
+
+# ---- optional: these are the defaults -----------------------------------------------------
+# The callers' secrets, one line per caller (name=secret), readable only by you.
+#callers_file=~/.config/vb/callers.env
+# The Rex session the dispatcher and its task tabs live in.
+#rex_session=board
+# Where the dispatcher keeps its two small files ("I am running", "please stop").
+#state_dir=~/.local/state/vb
+# The program a session is. Flags are allowed: claude --model sonnet
+#session_program=claude

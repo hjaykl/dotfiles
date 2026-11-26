@@ -1,0 +1,9 @@
+{
+  "name": "dotfiles-board",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "@vercel/board": "0.54.0"
+  }
+}

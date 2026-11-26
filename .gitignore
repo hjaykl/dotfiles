@@ -8,3 +8,6 @@
 # folder when it runs: generated, machine-local, not config.
 /.config/opencode/package-lock.json
 /.config/opencode/node_modules/
+
+# The board tools install their two packages here (npm ci in board/): generated.
+/board/node_modules/

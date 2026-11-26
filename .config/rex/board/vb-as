@@ -1,0 +1,19 @@
+#!/bin/sh
+# Runs `vb` against this machine's board as one caller.
+# usage: vb-as jacob whoami      vb-as agent read work      vb-as foreman tasks create work "…"
+#
+# Which board, and where `vb` is, come from the settings file (settings.example). The caller's
+# secret comes from the callers file: one line per caller (name=secret), readable only by
+# this Mac user. Nothing here prints a secret.
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/settings.sh"
+name=$1
+[ -n "$name" ] || { echo "usage: vb-as <caller> <vb arguments…>" >&2; exit 2; }
+shift
+url=$(setting board_url) || exit 2
+vb=$(setting vb) || exit 2
+callers=$(setting callers_file "~/.config/vb/callers.env") || exit 2
+secret=$(sed -n "s/^$name=//p" "$callers" 2>/dev/null)
+[ -n "$secret" ] || { echo "no caller named $name in $callers" >&2; exit 2; }
+export BOARD_URL="$url" BOARD_TOKEN="$secret"
+exec "$vb" "$@"

@@ -440,3 +440,9 @@ rex.action{
 }
 rex.bind("cmd+j", "next_agent")
 rex.bind("cmd+shift+j", "previous_agent")
+
+-- Board actions: turn tasks on a Vercel Board into Claude Code sessions in Rex tabs
+-- ("Board: Start a Task…", "Board: Dispatcher On", "Board: Dispatcher Off").
+-- board/board.lua explains them. Which board is per machine: ~/.config/vb/settings
+-- (board/settings.example). With no settings file the actions load and say so when used.
+dofile((os.getenv("HOME") or "") .. "/.config/rex/board/board.lua")

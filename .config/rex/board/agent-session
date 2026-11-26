@@ -1,0 +1,38 @@
+#!/bin/sh
+# Starts one Claude Code session that works one task on this machine's board, as the worker.
+# usage: ./agent-session <task id>
+#
+# It does four things:
+#   1. gives the session the worker's secret, so `vb` in that session is the worker
+#   2. puts `vb` on the session's PATH
+#   3. makes a folder for the work
+#   4. starts Claude Code there, with agent-brief.md as its first message
+#
+# Which board, which caller and which folder come from the settings file (settings.example).
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/settings.sh"
+task=$1
+[ -n "$task" ] || { echo "usage: ./agent-session <task id>" >&2; exit 2; }
+case "$task" in *[!0-9]*) echo "the task id is a number, like 26" >&2; exit 2 ;; esac
+
+# 1. Who the session is. The secret goes into the session's environment and is never printed.
+url=$(setting board_url) || exit 2
+worker=$(setting worker) || exit 2
+callers=$(setting callers_file "~/.config/vb/callers.env") || exit 2
+secret=$(sed -n "s/^$worker=//p" "$callers" 2>/dev/null)
+[ -n "$secret" ] || { echo "no caller named $worker in $callers" >&2; exit 2; }
+export BOARD_URL="$url" BOARD_TOKEN="$secret" BOARD_TASK="$task"
+
+# 2. So the session can type plain `vb`. (settings.sh has already put `claude` and `node` on
+#    the PATH.)
+vb=$(setting vb) || exit 2
+export PATH="$(dirname "$vb"):$PATH"
+
+# 3. Where it works: one folder per task.
+work=$(setting work_dir) || exit 2
+mkdir -p "$work/task-$task" && cd "$work/task-$task" || exit 1
+
+# 4. The session. The brief is its first message, with the task's ID and the caller filled in.
+#    $program is not quoted on purpose: the setting may carry flags (claude --model sonnet).
+program=$(setting session_program claude) || exit 2
+exec $program "$(sed -e "s/{{ID}}/$task/g" -e "s/{{CALLER}}/$worker/g" "$here/agent-brief.md")"

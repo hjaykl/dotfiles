@@ -1,0 +1,4 @@
+#!/bin/sh
+# `vb` as one caller, against the board this machine uses: vb-as jacob whoami
+# The real script is beside the other board tools for Rex (.config/rex/board).
+exec "$HOME/.config/rex/board/vb-as" "$@"

@@ -30,3 +30,6 @@ _darcs
 
 # Notes about this repo, not for $HOME.
 ^/docs$
+
+# A small server and its packages (see board/README.md), run from here, not for $HOME.
+^/board$

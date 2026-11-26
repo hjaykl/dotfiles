@@ -1,0 +1,13 @@
+#!/bin/sh
+# Makes the callers file: one random secret per caller. Never prints a secret.
+# usage: ./make-callers jacob agent foreman
+#
+# The file is ~/.config/vb/callers.env, readable only by you (BOARD_CALLERS names another).
+# It refuses if the file is already there, so it can never replace secrets in use.
+file=${BOARD_CALLERS:-$HOME/.config/vb/callers.env}
+[ $# -gt 0 ] || { echo "usage: ./make-callers <caller> [<caller> …]" >&2; exit 2; }
+[ -e "$file" ] && { echo "$file exists already: left alone" >&2; exit 1; }
+umask 077
+mkdir -p "$(dirname "$file")" || exit 1
+for name in "$@"; do printf '%s=%s\n' "$name" "$(openssl rand -hex 32)" >> "$file"; done
+echo "wrote $file for: $*"

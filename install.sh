@@ -40,6 +40,13 @@ fi
 echo "==> Installing npm globals..."
 "$DOTFILES_DIR/install-npm.sh"
 
+# --- Board tools (tasks on a Vercel Board become Claude Code sessions in Rex) ---
+# The `vb` command and a small board for this Mac, as packages in board/node_modules.
+# What is per machine (which board, the callers' secrets) is set up by hand:
+# board/README.md.
+echo "==> Installing the board tools' packages..."
+(cd "$DOTFILES_DIR/board" && npm ci --no-audit --no-fund)
+
 # --- Rex (terminal multiplexer; config in .config/rex/init.lua) ---
 # In beta, with no install script: install the app by hand. Then run
 # "Install Rex for Agents" from its command palette, which adds Rex's skill
