@@ -42,7 +42,7 @@ local function rows(lib)
       id = t.id,
       title = "#" .. t.id .. "  " .. lib.first_line(t.text),
       -- Whose task it is. A task's text becomes instructions for a session, so this matters.
-      subtitle = "made by " .. t.owner,
+      subtitle = t.channel .. " · made by " .. t.owner,
       icon = "tag",
     }
   end

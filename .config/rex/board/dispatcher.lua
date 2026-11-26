@@ -28,7 +28,7 @@ local HERE = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)/[^/]*$")
 -- after changing it. settings=<file> names another one, for rehearsing on a throwaway board.
 local lib = dofile(HERE .. "/boardlib.lua")(HERE, args.settings)
 local BOARD = lib.setting("board_url") -- only to say which board, in the first line it prints
-local CHANNEL = lib.setting("channel") -- where it looks for tasks
+local CHANNEL = lib.setting("channel") -- where it looks for tasks: one channel or several
 local LABEL = lib.setting("label") -- a task must carry this label to be started automatically
 -- Whose tasks it will start. A task's text becomes instructions that run on this machine, so
 -- this list is the safety gate. The board records a task's owner; a caller cannot fake it.
@@ -164,7 +164,7 @@ local function start_next(now)
         local s = lib.start_session(t.id, false) -- false: never take your view to the new tab
         tries[t.id] = (tries[t.id] or 0) + 1
         mine[t.id] = { window_id = s.window_id, block_id = s.block_id, started = now, renewed = now }
-        say("#" .. t.id .. ": session started (" .. lib.first_line(t.text):sub(1, 50) .. ")")
+        say("#" .. t.id .. ": session started, from " .. t.channel .. " (" .. lib.first_line(t.text):sub(1, 50) .. ")")
       elseif not gave_up[t.id] then
         gave_up[t.id] = true -- say it once, then ignore it
         say("#" .. t.id .. ": not started. It is labelled " .. LABEL .. " but was made by " .. t.owner)
@@ -273,7 +273,7 @@ local function switch_off()
 end
 
 say("dispatcher on: " .. BOARD)
-say("channel " .. CHANNEL .. ", label " .. LABEL .. ", up to " .. MAX .. " at once, looking every " .. EVERY .. "s")
+say("looking in " .. CHANNEL .. ", label " .. LABEL .. ", up to " .. MAX .. " at once, looking every " .. EVERY .. "s")
 do
   local names = {}
   for owner in pairs(OWNERS) do names[#names + 1] = owner end

@@ -31,9 +31,15 @@ worker=agent
 # that run here, so this list is the safety gate.
 owners=local:user:jacob local:user:foreman
 
-# Where the dispatcher looks for tasks, and the label a task must carry to be started
-# automatically.
+# Where the dispatcher and the palette's list look for tasks: one place, or several
+# separated by spaces. Each is a channel (work), a prefix (work/ is every channel under
+# work), or * for every channel the caller may read.
+#   channel=work dev
+# The worker needs read, post and label in each one, or the dispatcher cannot see its tasks
+# and a session cannot claim them: that is a grant on the board, not a setting here.
 channel=work
+
+# The label a task must carry to be started automatically.
 label=run=auto
 
 # Where sessions work: one folder per task, task-<id>, inside this one. Run `claude` in this

@@ -83,20 +83,34 @@ return function(dir, settings_path)
     return line
   end
 
-  -- The ready tasks in a channel, oldest first. Each is { id, text, owner }.
+  -- The ready tasks, oldest first. Each is { id, text, owner, channel }.
+  -- `channels` is the setting `channel` as written: one place to look or several, separated
+  -- by spaces. Each is a channel (work), a prefix (work/ is every channel under work), or *
+  -- for every channel the caller may read.
   -- `label` is optional: "run=auto" keeps only tasks carrying that label.
-  function lib.ready_tasks(caller, channel, label)
-    local argv = { "tasks", channel, "--state", "ready" }
-    if label then
-      argv[#argv + 1] = "--label"
-      argv[#argv + 1] = label
+  function lib.ready_tasks(caller, channels, label)
+    local tasks, seen = {}, {}
+    for where in channels:gmatch("[^%s,]+") do
+      local argv = { "tasks" }
+      if where ~= "*" then argv[#argv + 1] = where end -- no channel means every channel
+      argv[#argv + 1] = "--state"
+      argv[#argv + 1] = "ready"
+      if label then
+        argv[#argv + 1] = "--label"
+        argv[#argv + 1] = label
+      end
+      local data = lib.vb(caller, unpack(argv))
+      for _, t in ipairs(data.tasks or {}) do
+        local m = t.message
+        local id = tostring(m.id)
+        if not seen[id] then -- work/ and work/api would both list a task in work/api
+          seen[id] = true
+          tasks[#tasks + 1] = { id = id, text = m.text or "", owner = (m.task and m.task.owner) or "?", channel = m.channel or "?" }
+        end
+      end
     end
-    local data = lib.vb(caller, unpack(argv))
-    local tasks = {}
-    for _, t in ipairs(data.tasks or {}) do
-      local m = t.message
-      tasks[#tasks + 1] = { id = tostring(m.id), text = m.text or "", owner = (m.task and m.task.owner) or "?" }
-    end
+    -- IDs count up across the whole board, so the smallest is the oldest.
+    table.sort(tasks, function(a, b) return (tonumber(a.id) or 0) < (tonumber(b.id) or 0) end)
     return tasks
   end
 

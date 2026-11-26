@@ -63,6 +63,18 @@ Needs: Node 22.18 or newer, Rex, and Claude Code signed in. `install.sh` does st
 - **The web page:** `vb-as jacob inspect`.
 - **`vb` as any caller:** `vb-as <caller> <vb arguments>`.
 
+**More than one channel:** the setting `channel` takes several places to look, separated by
+spaces: a channel (`work`), a prefix (`work/` is every channel under `work`), or `*` for
+every channel the caller may read. The worker also needs a grant in each one, or the
+dispatcher cannot see its tasks and a session cannot claim them. As the board's owner:
+
+```
+vb-as jacob grants                 # find the worker's grant, say g5
+vb-as jacob grants update g5 --can '*=none' --can 'work/=read,post,label' --can 'dev=read,post,label'
+```
+
+`--can` replaces the whole list, so repeat what the grant already had.
+
 After changing the settings file, switch the dispatcher off and on. Everything else reads
 the file each time it runs.
 
