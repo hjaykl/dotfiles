@@ -1,151 +1,135 @@
 # Harness-Agnostic Agent Workflow in Rex (Lua-First)
 
-**Status:** planned, not started · **Owner:** jacob · **Date:** 2026-12-14
+**Status:** Phases 1–3 built and tested on the mini; Phase 4 waits on the work Mac · **Owner:** jacob · **Date:** 2026-12-14 (revised same day)
 **Goal:** Move custom agent workflow tooling out of individual harnesses (Claude Code / Pi) into a Rex Lua extension + shared Markdown skills, so every workflow works identically across Claude Code, Pi, and future agents with minimal custom harness plugins.
+
+> **Revision note.** The first draft was written from the work Mac. Reviewed on the mini against the repo:
+> several "current friction" items are work-Mac-local state, some work was already done, and Rex
+> turned out to restore sessions and resume agents natively (Program Resume, OSC 7577), which
+> replaces most of the snapshot design. Those corrections are folded in below.
 
 ---
 
 ## Why
 
-The current setup was built around Claude Code + `workmux` + Herdr, while day-to-day work now spans **both Claude Code and Pi** in **Rex**, often running 6–10 parallel worktree tabs on a single multi-PR feature.
+Day-to-day work spans **both Claude Code and Pi** in **Rex**, often 6–10 parallel worktree tabs on one multi-PR feature.
 
-Current friction observed across dotfiles, Rex sessions, and recent Pi/Claude transcripts:
+Friction:
 
-1. **Harness split:** Best custom skills (`agent-review`, `dev-review`, `hunk-listen`, `open-pr`) live in `.claude/skills/` and aren't visible to Pi. `CLAUDE.md` (Rex / nvim / Hunk instructions) isn't read by Pi. `agent-review.sh`, `wt --agent`, and `board/agent-session` default/hardcode `claude`.
-2. **Pi missing from Rex status:** `cmd+j` (`next_agent` in `.config/rex/init.lua`) and `wt-ui` rely on OSC 7501 (`program_status`), which Claude Code emits natively but Pi does not.
-3. **Draft detection is Claude-only:** `~/.bin/rex-agent`'s `draft()` parser only understands Claude Code's `❯` prompt box, not Pi's.
-4. **Bash + Perl + awk hitting complexity limits:** `~/.bin/rex-agent` already embeds Perl (VT SGR stripping) and awk (box parsing) inside bash. Adding `spawn`, `status`, `sync-titles`, and `snapshot`/`restore` in bash would be slow and fragile.
-5. **Multi-PR context-switching & restart fragility:**
-   - Restarting Rex wipes live agent tabs with no one-command restore.
-   - Manually asking agents to rename tabs with `#PR`, rebase dependent branches after a base PR merges, open dev servers, and give EOD wrap-ups.
-   - `dev-review.sh` runs `kill-port 4600`, so two worktrees can't run dev servers simultaneously.
-6. **Stale config / dead hooks:**
-   - `.claude/settings.json` still runs `workmux set-window-status` and `gitnexus-hook.cjs` on every tool call.
-   - `~/.pi/agent/mcp.json` still spawns `gortex` (`ENOENT` on every session start).
-   - `~/.pi/agent/extensions/feature-workflow.ts` is a broken symlink.
-   - `~/.config/wt/roots` is not stowed/linked, and worktrees are scattered across `.herdr/worktrees`, `orca/workspaces`, `~/Dev/<repo>-worktrees`, and `~/Dev/.worktrees`.
+1. **Harness split:** the best custom skills (`agent-review`, `dev-review`, `open-pr`, `rebase`/`merge`) live only on the work Mac, outside this repo, under `.claude/skills/`, invisible to Pi. `wt --agent` and `board/agent-session` default to `claude`.
+2. **Pi missing from Rex status:** `cmd+j` (`next_agent`) and `wt-ui` (`.bin/lib/wt-list.lua`) rely on OSC 7501 program status. Claude Code emits it; Pi (0.79) does not.
+3. **Pi isn't resumed after a Rex restart:** Rex restores sessions/tabs/panes and restarts programs that report OSC 7577 and match a trust rule. Claude Code reports `claude --resume <uuid>`; Pi reports nothing, and Rex 0.1.0-preview.25 has no built-in `pi` rule.
+4. **Draft detection is Claude-only:** `~/.bin/rex-agent`'s `draft()` reads Claude Code's prompt box off the screen (bash + Perl + awk). Pi gets Hunk notes pasted over whatever you're typing.
+5. **Multi-PR context switching:** manually asking agents to put `#PR` in tab names, rebase dependents after a base PR merges, and give status; no one view of tab ↔ branch ↔ PR ↔ CI.
+6. **`dev-review.sh` runs `kill-port 4600`** (work Mac), so two worktrees can't run dev servers at once.
+
+Work-Mac-local hygiene (not repo changes; do them there): dead `workmux`/`gitnexus` hooks in that machine's Claude settings, `gortex` in `~/.pi/agent/mcp.json`, broken `feature-workflow.ts` symlink, scattered worktree roots, stale `.herdr`/`orca` worktrees.
+
+### Already in place (don't redo)
+- `.agents/skills/` exists, `install.sh` stows it to `~/.agents/skills/`, and `hunk-review` is linked into `.claude/skills/`. Shared skills follow that pattern.
+- Pi has `/hunk-listen` (`.pi/agent/extensions/hunk-listen.ts`).
+- Lua-through-`rex do` is the established pattern: `.bin/lib/wt-list.lua`, `next_agent` in `init.lua`, `board/`.
+- `~/.config/wt/roots` is stowed.
 
 ---
 
 ## Architecture: 3 Thin Layers
 
 ```
-1. Shared Skills & Instructions (pure Markdown, zero code)
-   .agents/AGENTS.md               ──▶ symlinked to ~/.claude/CLAUDE.md and ~/.pi/agent/AGENTS.md
-   .agents/skills/<name>/SKILL.md  ──▶ stowed to ~/.agents/skills/ and linked into ~/.claude/skills/
+1. Shared Skills & Instructions (pure Markdown)
+   .agents/AGENTS.md               ──▶ ~/.claude/CLAUDE.md and ~/.pi/agent/AGENTS.md
+   .agents/skills/<name>/SKILL.md  ──▶ ~/.agents/skills/ and linked into ~/.claude/skills/
 
-2. Rex Lua Extension (.config/rex/agents/) — the single source of truth
-   init.lua                        ──▶ dofile()s board/board.lua and agents/init.lua
-   agents/init.lua                 ──▶ registers Rex actions, palette entries, keybindings
-   agents/lib.lua                  ──▶ agent detection (claude/pi/codex), spawn adapters,
-                                       VT draft check, git + batched `gh pr list` lookup
-   agents/foreman.lua              ──▶ multi-PR status table / picker, sync-titles, cascade rebase
-   agents/snapshot.lua             ──▶ save & restore Rex sessions (`pi --continue` / `claude --continue`)
+2. Rex Lua Extension (.config/rex/agents/) — single source of truth
+   init.lua (Rex config)  ──▶ dofile()s board/board.lua and agents/init.lua
+   agents/init.lua        ──▶ actions, palette entries, keybindings
+   agents/lib.lua         ──▶ agent detection, spawn argv, draft check, git + cached `gh pr list`
+   agents/cli.lua         ──▶ script: is-agent / target / draft / send (send waits: rex.sleep is script-only)
+   agents/test/           ──▶ fixtures + `rex do agents/test/run.lua`
 
-   ~/.bin/rex-agent                ──▶ thin 5-line shim (`exec rex do ...`) for external callers
-                                       like Hunk's `agent-send.ts`
+   ~/.bin/rex-agent       ──▶ shim over the above for Hunk's agent-send.ts and hunk-listen
 
-3. Minimal Harness Glue (strictly what only the harness knows)
-   .pi/agent/extensions/rex-status.ts  (~20 lines: emit OSC 7501 on agent_start / agent_end / error)
+3. Minimal Harness Glue (only what the harness knows)
+   .pi/agent/extensions/rex.ts  ──▶ OSC 7501 status, OSC 7577 resume, draft flag from getEditorText()
 ```
 
 ### Why Rex Lua (instead of a separate Bun/Go CLI)
-- Every `rex.action` is simultaneously a **Command Palette entry** (with `rex.ui.pick`), a **keybinding**, and a **typed CLI** (`rex do <action> key=val --json`) callable by both Claude Code and Pi.
-- Runs **in-process** with the Rex server: inspecting 15 blocks (`process`, `program_status`, `title`, `session.view`) avoids dozens of subprocess spawns.
-- **Zero runtime/PATH headaches** (no Homebrew vs nvm Node mismatch inside Rex's non-login environment).
-- Supports **`rex.on` event listeners** and **multi-host (`rex.server(label)`)** out of the box, matching the existing `.config/rex/board/` pattern.
+- Every `rex.action` is a **palette entry**, a **keybinding**, and a **typed CLI** (`rex do <action> key=val --json`) usable by both harnesses.
+- Runs **in-process** with the server: inspecting 15 blocks avoids dozens of subprocesses.
+- No runtime/PATH issues (Homebrew vs nvm Node inside Rex's non-login environment).
+- `rex.on` events and `rex.server(label)` multi-host, as in `.config/rex/board/`.
 
-### Constraints to keep in mind in Lua
-- Keep `gh` calls batched (one `gh pr list --json ...` per repo, never per tab).
-- Implement VT SGR stripping for `draft()` in pure Lua patterns (`\27%[[%d;]*m`) with unit-testable fixtures under `.config/rex/agents/test/`.
-- After editing `.config/rex/agents/*.lua`, test with `rex do ~/.config/rex/agents/init.lua --action <name>` before `rex config reload`.
+### Rules for the Lua
+- **Agent-callable actions never call `rex.ui.*`.** Under `rex do` a picker pops up on every connected app and blocks until someone answers. Interactive variants are separate actions (`agent_pick`).
+- **Actions can't sleep** (`rex.sleep`/`rex.wait` are script-only). Anything that waits (send-after-draft) is `agents/cli.lua`, run with `rex do <file>`.
+- **`gh` is batched and cached:** one `gh pr list` per repo, cached ~90s on disk; never per tab.
+- **Base branch is detected** (`origin/HEAD`), never hardcoded `master`/`main`.
+- **`agent_spawn` is the one place agents start:** `wt --agent`, the board, review panes call it, so `REX_DEFAULT_AGENT` applies everywhere.
+- Test: `rex do ~/.config/rex/agents/test/run.lua`; try an action with `rex do ~/.config/rex/init.lua --action <name>` before `rex config reload`.
+
+### Draft detection
+- **Pi:** the extension knows the editor text (`ctx.ui.getEditorText()`) and keeps a flag file `${XDG_RUNTIME_DIR:-/tmp}/rex-agents/draft/<block uuid>` while it's non-empty. No screen scraping.
+- **Claude Code:** port the Perl reader to Lua faithfully: it tracks dim/grey state across SGR codes (`2`, `22`, `90`, grey `38;2;r;g;b`, `38;5;n`) and skips OSC sequences to drop placeholder text; a bare `\27%[[%d;]*m` strip is not enough. Fixtures are captured from a live Claude Code pane and checked against the Perl output (golden) before the bash version is retired.
+
+### Restart-proof sessions: use Rex's native restore
+Rex restores sessions, tabs, panes and labels on a server restart and re-runs each pane's program if it reported a trusted OSC 7577 resume command. So:
+- Claude Code: already works (`claude --resume <uuid>`, built-in rule).
+- Pi: the extension reports `pi --session <uuid>` (signed with `OSC7577_TOKEN`); `init.lua` adds `rex.set("resume.trust.pi", …)` until Rex ships the built-in rule.
+- This resumes **by session ID**, so two agents in one worktree (agent + reviewer) each come back to their own conversation; `--continue` would have picked the latest for the cwd.
+- `agent_ls` reports each agent's resume record (`trusted`/`untrusted_reason`) so a pane that won't come back is visible before a restart.
 
 ---
 
 ## Phased Implementation Plan
 
-### Phase 0: Cleanup & Hygiene (quick wins)
-- [ ] Strip dead `workmux` and `gitnexus` hooks from `.claude/settings.json`.
-- [ ] Remove `gortex` from `~/.pi/agent/mcp.json` (and re-auth or scope `sentry`/`datadog` MCP).
-- [ ] Remove broken symlink `~/.pi/agent/extensions/feature-workflow.ts`.
-- [ ] Link `~/.config/wt/roots` via stow (`install.sh`) and consolidate on one canonical worktree root (`~/Dev/.worktrees` or `WT_ROOT`).
-- [ ] Prune stale `.herdr` and `orca` worktrees and remove old backup tarballs from `~`.
+### Phase 1: Pi glue + resume (first: small, independent, highest value)
+- [x] `.pi/agent/extensions/rex.ts`:
+  - OSC 7501 `working` on `agent_start`; `done` / `error` / `idle` (aborted) on `agent_end`, with `app=pi`; clear on quit.
+  - OSC 7577 `pi --session <id>` on `session_start`; `clear=1` only on deliberate quit (never on SIGHUP/SIGTERM).
+  - Draft flag file from `getEditorText()`.
+  - Writes escapes in one `write()` to the TTY so they can't interleave with TUI output.
+- [x] Link it in `install.sh`.
+- [x] `rex.set("resume.trust.pi", …)` in `.config/rex/init.lua`.
+- [x] Pi reports `done`/`app=pi` (`program_status`) and a signed `pi --session <id>` resume record (`program_resume_records`).
+- [ ] After `rex config reload`: the record shows `trusted: true`; a Rex server restart brings a Pi pane back.
 
-### Phase 1: Unify Instructions & Shared Skills
-- [ ] Create `.agents/AGENTS.md` (starting from `.claude/CLAUDE.md`) and update `install.sh` to symlink it to both `~/.claude/CLAUDE.md` and `~/.pi/agent/AGENTS.md`.
-- [ ] Move harness-agnostic skills from `.claude/skills/` to `.agents/skills/`:
-  - `hunk-listen`
-  - `agent-review`
-  - `dev-review`
-  - `open-pr`
-  - `rebase` / `merge`
-- [ ] Update `install.sh` so every skill in `.agents/skills/` is stowed into `~/.agents/skills/` **and** symlinked into `~/.claude/skills/` (removing duplicates).
-- [ ] Add `adr-review` shared skill (pull PR comments via `gh`, group open threads by decision point, apply agreed edits, draft concise per-thread replies).
-- [ ] Retire obsolete `workmux` and `coordinator` skills once `foreman` lands.
+### Phase 2: `.config/rex/agents/` core
+- [x] `lib.lua`: `detect_agent`, `agents()` (with status, cwd, branch, resume), `spawn_argv`, `has_draft` (Pi flag / Claude VT), `git_info`, cached `pr_map`, `base_branch`.
+- [x] Actions: `agent_ls`, `agent_spawn`, `agent_target`, `agent_draft`. `agent_spawn` types the command into a login shell (`initial_input`): blocks made from Lua lack `~/.local/bin` and nvm on PATH.
+- [x] `cli.lua` script (`cmd=is-agent|target|draft|send`): draft-aware bracketed paste + Enter. Tested live into Claude Code and pi: held while a draft was typed, sent once it was cleared.
+- [x] Fixture tests for the Claude draft reader, checked against the Perl reader.
+- [x] `~/.bin/rex-agent` → shim (`is-agent`, `target`, `send`, `draft`), once fixtures + a live Hunk send pass.
+- [x] `wt new --agent` → `agent_spawn`; `--pi` / `--claude`.
+- [x] Load `agents/init.lua` from `init.lua`.
+- [ ] `rex config reload` (each machine).
 
-### Phase 2: Tiny Pi OSC 7501 Extension
-- [ ] Write `.pi/agent/extensions/rex-status.ts` (~20 lines):
-  - Emit OSC 7501 `working` on `agent_start`
-  - Emit OSC 7501 `done` on `agent_end`
-  - Emit OSC 7501 `error` on error/failure
-  - Clear on session shutdown
-- [ ] Link `rex-status.ts` (and optionally `caffeinate-keep-awake.ts`) in `install.sh`.
-- [ ] Verify `cmd+j` / `cmd+shift+j` (`next_agent` / `previous_agent`) and `wt-ui` show Pi agents alongside Claude Code agents.
+### Phase 3: Status across agents, and the lead role
+- [x] `agent_status` (data only; agent-safe): tab, agent, state, branch, PR, CI, review, behind; sorted by urgency.
+- [x] `agent_pick` (palette, `cmd+shift+f`): same rows in `rex.ui.pick`, Enter jumps to the tab.
+- [x] `agent_name_tabs`: tab labels → `#<PR> <branch> (<agent>)`, keeping a ` ◉ hunk` suffix.
+- [x] `agent_rebase base=<branch>`: sends a rebase instruction (via a detached `cli.lua` send) to agents whose branch is behind the detected base or built on `base`.
+- [x] `agent_send` action: returns at once, a detached `cli.lua` delivers once the prompt has no draft.
+- [x] Shared `.agents/skills/lead/SKILL.md`: how the lead agent (the one you talk to, which relays to the others) uses these, linked into `~/.agents/skills` and `.claude/skills`.
+- [ ] Retire the `workmux`-based `coordinator` skill on the work Mac.
+- [ ] PR/CI/review columns verified with `gh` (not installed on the mini).
 
-### Phase 3: `.config/rex/agents/` Core Lua Extension
-Build the core module and load it from `.config/rex/init.lua`:
+### Phase 4: Shared instructions & skills (needs the work Mac)
+- [ ] `.agents/AGENTS.md` from the global `CLAUDE.md`; `install.sh` links it to `~/.claude/CLAUDE.md` and `~/.pi/agent/AGENTS.md`.
+- [ ] Bring `agent-review`, `dev-review`, `open-pr`, `rebase`/`merge` into `.agents/skills/` from the work Mac. **This repo is public (`hjaykl/dotfiles`): strip work-specific content first.**
+- [ ] `agent_review` / `dev_review` actions replacing their `.sh` scripts (cross-model reviews; `dev_review` picks a free port or uses `portless` instead of `kill-port 4600`). Built once the original scripts are in the repo, so behaviour matches.
+- [ ] `adr-review` shared skill.
+- [ ] Retire `workmux` / `coordinator` now that the `lead` skill has landed.
 
-- [ ] **`agents/lib.lua`**
-  - `detect_agent(block_id)` — inspects `foreground.argv0` / `foreground.name` (`claude`, `pi`, `codex`, `opencode`).
-  - `spawn_argv(agent, opts)` — translates `{ agent = "auto"|"pi"|"claude", model, effort, prompt, prompt_file, allowed_tools, continue }` into the right command + nvm Node PATH. Respects `REX_DEFAULT_AGENT` env var.
-  - `has_draft(block_id, agent)` — pure-Lua VT SGR stripper + prompt-box detector supporting **both** Claude Code (`❯` between `──` rules) and Pi (input box between `──` rules, ignoring dim/grey placeholder text).
-  - `git_info(cwd)` — branch, dirty count, ahead/behind base.
-  - `pr_map(repo_root)` — single batched `gh pr list --state open --json number,headRefName,isDraft,reviewDecision,statusCheckRollup` keyed by branch.
-
-- [ ] **Core Rex Actions (`agents/init.lua`)**
-  - `agent_ls` (`session?`) — returns all agent blocks with `window_id`, `window_label`, `block_id`, `agent`, `cwd`, `branch`, `osc_status`.
-  - `agent_spawn` (`agent?`, `cwd?`, `label?`, `split?`, `prompt?`, `prompt_file?`, `model?`, `focus?`) — harness-agnostic spawn in a new tab or split pane.
-  - `agent_send` (`block`, `file?`, `text?`, `wait_seconds?`) — draft-aware bracketed paste + Enter.
-  - `agent_target` (`session?`) — resolves the Hunk listener block (or sole agent in session).
-  - `agent_review` (`scope?`, `goal?`, `agent?`, `model?`) — replaces `.claude/skills/agent-review/agent-review.sh`; splits right with an impartial reviewer using either `claude` or `pi` (enabling cross-model reviews, e.g. Opus reviewing GPT/Gemini or vice versa).
-  - `dev_review` (`app?`, `port?`, `hunk_args?`) — replaces `.claude/skills/dev-review/dev-review.sh`; splits right for Hunk and below for dev server using **auto-port or `portless`** instead of `kill-port 4600`, so multiple worktrees can run dev servers concurrently.
-
-- [ ] **Thin Shim (`~/.bin/rex-agent`)**
-  - Replace the bash+Perl+awk implementation with a tiny shim delegating `is-agent`, `target`, `draft`, `send` to `rex do ...` so Hunk's `agent-send.ts` and `hunk-listen` keep working unchanged.
-- [ ] **Update `~/.bin/wt`**
-  - Delegate `--agent` spawning to `rex do agent_spawn ...` and accept `--pi` / `--claude` (instead of hardcoding `claude`).
-
-### Phase 4: Foreman & Restart-Proof Session Snapshots
-- [ ] **`agents/foreman.lua`**
-  - `foreman_status` (`session?`) — joins `agent_ls` + `git_info` + batched `pr_map`:
-    - When run from CLI (`--json` or agent): prints structured table (`TAB | AGENT | STATE | BRANCH | PR | CI | REVIEW | BEHIND`).
-    - When run from Rex palette / keybinding (e.g. `cmd+shift+f`): opens `rex.ui.pick` sorted by urgency so Enter jumps straight to that tab.
-  - `foreman_sync_titles` (`session?`) — renames Rex tabs to include `#<PR>` and agent tag (e.g. `#4005 fle-2249 (pi)`), preserving ` ◉ hunk` suffix if present.
-  - `foreman_rebase_dependents` (`base`, `session?`) — finds worktrees in the session behind `origin/master` or branched off `base` and sends a rebase instruction via `agent_send`.
-  - Add shared `.agents/skills/foreman/SKILL.md` replacing the `workmux`-based `coordinator` skill.
-
-- [ ] **`agents/snapshot.lua`**
-  - `session_snapshot` (`session?`) — saves current session's windows (`label`, `cwd`, `agent`, `branch`) to `~/.local/state/rex-snapshots/<session-slug>.json`.
-  - `session_restore` (`name?`) — recreates tabs in Rex and launches `pi --continue` or `claude --continue` in each tab's `cwd` (both harnesses resolve their latest session file by `cwd`, requiring zero harness plugins).
-  - Optional background watcher (`rex do ~/.config/rex/agents/autosave.lua --all`) using `rex.on` to periodically snapshot active sessions so unexpected Rex restarts never lose tab state.
-
-### Phase 5: Repo-Specific Follow-ups (outside `.dotfiles`)
-- [ ] **`ElectroverseWeb`**:
-  - Ensure Pi discovers `.claude/skills/` (or add `.agents/skills` symlink if team-appropriate).
-  - Clarify `AIDEV-NOTE` vs `AIDEV-TODO` and `[AI <pct>%]` commit tag preferences in rules/skills.
-  - Update `i18n` skill with informal German (`du`/`dein`) and PR `#3923` feedback.
-  - Add a `verify-ui` skill wrapping `playwright-cli` / `pr-screenshots` for automated visual self-checks before human review.
-- [ ] **`ElectroverseWebAgents`**:
-  - Add a Rex Lua layout script (`apps/zap/scripts/demo-layout.lua`) to launch the 6-pane `Webster-Demo` workspace in one command.
-  - Verify `board/agent-session` works cleanly with `session_program = pi` as well as `claude`.
+### Work repos
+Repo-specific follow-ups (ElectroverseWeb, ElectroverseWebAgents) are tracked in those repos, not here.
 
 ---
 
 ## Verification Checklist
-- [ ] `rex config check` and `rex config reload` succeed cleanly on both work Mac and personal laptop.
-- [ ] `cmd+j` / `cmd+shift+j` jump between blocked/done **both** Claude Code and Pi panes.
-- [ ] `cmd+shift+h` + Hunk review send works into both Claude Code and Pi, and waits when a draft is typed in either.
-- [ ] `rex do agent_review agent=pi` and `rex do agent_review agent=claude` both produce `/tmp/agent-review/<run>/review.md`.
-- [ ] `rex do foreman_status` runs in <500ms on a 10-tab session (single `gh pr list` call).
-- [ ] `rex do session_snapshot` followed by killing/recreating a test session + `rex do session_restore` brings back both Claude and Pi tabs with history intact.
-- [ ] `./install.sh` is idempotent on a fresh or existing machine.
+- [ ] `rex config check` and `rex config reload` succeed on the work Mac and the mini.
+- [ ] `cmd+j` / `cmd+shift+j` jump between blocked/done Claude Code **and** Pi panes.
+- [ ] `cmd+shift+h` + Hunk send works into both, and waits while a draft is typed in either.
+- [ ] `rex do ~/.config/rex/agents/test/run.lua` passes.
+- [ ] `rex do agent_status` < 500 ms on a 10-tab session **with a warm PR cache** (a cold `gh pr list` is ~1 s).
+- [ ] Rex server restart brings back Claude and Pi panes in their own conversations (`program_resume_records` shows `trusted: true` for both first).
+- [ ] `./install.sh` is idempotent.

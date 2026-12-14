@@ -1,0 +1,447 @@
+-- Coding agents in Rex: what agents/init.lua (actions) and the scripts beside
+-- it (cli.lua, test/run.lua) share. Load with
+--   local lib = dofile(HERE .. "/lib.lua")
+--
+-- Everything takes an explicit session_id, so it works the same in an action
+-- (ctx.session_id) and in a script (rex.session_id). Only lib.send waits, and
+-- waiting (rex.sleep) works in scripts only: actions can't call it.
+--
+-- An agent is a terminal pane whose foreground program is one of KNOWN, or
+-- that reports program status (OSC 7501) as one. Claude Code reports status
+-- and resume (OSC 7577) itself; pi does through ~/.pi/agent/extensions/rex.ts.
+
+---@diagnostic disable: undefined-global
+
+local M = {}
+
+local TERMINAL = "com.superlogical.terminal"
+local HOME = os.getenv("HOME") or ""
+local RUNTIME = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
+
+M.TERMINAL = TERMINAL
+M.KNOWN = { claude = true, pi = true, codex = true, opencode = true }
+-- Status apps (OSC 7501 app=) to agent names.
+local APP_AGENT = { ["claude-code"] = "claude", pi = "pi", codex = "codex", opencode = "opencode" }
+-- Most urgent first; unknown states count as idle (as the protocol says).
+M.URGENCY = { blocked = 5, error = 4, done = 3, working = 2, idle = 1 }
+function M.urgency(state) return M.URGENCY[state] or 0 end
+
+-- Where pi's rex.ts keeps its draft flags, and hunk-listen its listeners.
+M.DRAFT_DIR = RUNTIME .. "/rex-agents/draft"
+M.LISTENER_DIR = RUNTIME .. "/hunk-notes"
+
+local function bcall(method, args) return rex.block.call(TERMINAL, method, args) end
+
+function M.basename(p) return (p or ""):match("([^/]+)$") or "" end
+function M.uuid(id) return (id or ""):gsub("^%a+:", "") end
+
+function M.shell_quote(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
+
+function M.read_file(path)
+  local f = io.open(path)
+  if not f then return nil end
+  local s = f:read("*a")
+  f:close()
+  return s
+end
+
+function M.write_file(path, data)
+  rex.exec({ "/bin/mkdir", "-p", path:match("^(.*)/[^/]*$") }, { timeout = 5 })
+  local f, err = io.open(path, "w")
+  if not f then error("could not write " .. path .. ": " .. tostring(err), 0) end
+  f:write(data)
+  f:close()
+end
+
+-- ---- panes -----------------------------------------------------------------
+
+function M.foreground(session_id, block_id)
+  local p = bcall("process", { session_id = session_id, block_id = block_id })
+  return p and p.foreground
+end
+
+-- The agent a pane runs ("claude", "pi", …), or nil. `fg` saves a call when
+-- the foreground process is already known.
+function M.detect_agent(session_id, block_id, fg)
+  fg = fg or M.foreground(session_id, block_id)
+  if not fg then return nil end
+  for _, n in ipairs{ M.basename(fg.argv0), M.basename(fg.name) } do
+    if M.KNOWN[n] then return n end
+  end
+  return nil
+end
+
+-- The pane's most urgent status record, or nil.
+function M.status(session_id, block_id)
+  local st = bcall("program_status", { session_id = session_id, block_id = block_id })
+  local best
+  for _, r in ipairs(st and st.records or {}) do
+    if not best or M.urgency(r.state) > M.urgency(best.state) then best = r end
+  end
+  return best
+end
+
+-- Whether a Rex server restart would bring the pane's program back:
+-- { trusted = bool, reason = untrusted_reason?, command = {...}? } or nil.
+function M.resume(session_id, block_id)
+  local r = bcall("program_resume_records", { session_id = session_id, block_id = block_id })
+  for _, rec in ipairs(r and r.records or {}) do
+    if rec.chosen then
+      return { trusted = rec.trusted == true, reason = rec.untrusted_reason, command = rec.command }
+    end
+  end
+  return nil
+end
+
+-- Session ids to look in: the one given, or every session.
+local function session_ids(session_id)
+  if session_id then return { session_id } end
+  local ids = {}
+  local list = rex.call("session.list", {})
+  for _, s in ipairs(list and list.sessions or {}) do ids[#ids + 1] = s.session_id end
+  return ids
+end
+
+local function session_labels()
+  local out = {}
+  local list = rex.call("session.list", {})
+  for _, s in ipairs(list and list.sessions or {}) do out[s.session_id] = s.label or "" end
+  return out
+end
+
+-- Every agent pane in `session_id` (or in every session):
+--   { session_id, session, window_id, tab, block_id, agent, cwd,
+--     state?, msg?, resume? }
+-- In tab order. `opts.resume` adds each pane's resume record.
+function M.agents(session_id, opts)
+  opts = opts or {}
+  local labels = session_labels()
+  local found = {}
+  for _, sid in ipairs(session_ids(session_id)) do
+    rex.call("session.attach", { session_id = sid })
+    local view = rex.call("session.view", { session_id = sid })
+    local tabs, order = {}, {}
+    for i, w in ipairs(view and view.windows or {}) do
+      local named = w.label and w.label ~= "" and not w.label:match("^Window %x+$")
+      tabs[w.window_id] = named and w.label or ("tab " .. i)
+      order[w.window_id] = i
+    end
+    local blocks = rex.call("session.list_blocks", { session_id = sid })
+    for _, b in ipairs(blocks and blocks.blocks or {}) do
+      if b.window_id and (b.flavor or ""):sub(1, #TERMINAL) == TERMINAL then
+        local fg = M.foreground(sid, b.block_id)
+        local st = M.status(sid, b.block_id)
+        local agent = M.detect_agent(sid, b.block_id, fg)
+          or (st and APP_AGENT[st.effective_app or st.app or ""])
+        if agent then
+          found[#found + 1] = {
+            session_id = sid, session = labels[sid],
+            window_id = b.window_id, tab = tabs[b.window_id] or "",
+            block_id = b.block_id, agent = agent,
+            cwd = fg and fg.cwd or nil,
+            state = st and st.state or nil, msg = st and st.msg or nil,
+            resume = opts.resume and M.resume(sid, b.block_id) or nil,
+            _order = (order[b.window_id] or 999),
+          }
+        end
+      end
+    end
+  end
+  table.sort(found, function(a, b)
+    if a.session_id ~= b.session_id then return a.session_id < b.session_id end
+    if a._order ~= b._order then return a._order < b._order end
+    return a.block_id < b.block_id
+  end)
+  for _, a in ipairs(found) do a._order = nil end
+  return found
+end
+
+-- The block Hunk notes go to: the session's listener (hunk-listen), else its
+-- only agent. Returns block_id, or nil and why.
+function M.target(session_id)
+  local listener = (M.read_file(M.LISTENER_DIR .. "/rex-" .. M.uuid(session_id) .. ".listener") or ""):match("^[^\n]+")
+  local agents = M.agents(session_id)
+  if listener then
+    for _, a in ipairs(agents) do
+      if a.block_id == listener then return listener end
+    end
+    -- The listener is gone, or no longer runs an agent: fall through.
+  end
+  if #agents == 1 then return agents[1].block_id end
+  if #agents == 0 then return nil, "No agent in this Rex session to send to" end
+  return nil, #agents .. " agents in this Rex session: press cmd+shift+h in the one that should get reviews"
+end
+
+-- ---- drafts ----------------------------------------------------------------
+-- What you are typing into an agent's prompt, so a send can wait for it.
+
+-- The text of VT output that is neither dim nor grey. Claude Code draws its
+-- own text in the prompt box (the 'Try "…"' placeholder, a suggested next
+-- prompt, "Press up to edit queued messages") dim or grey; what you type is
+-- not. Rules (─) are grey too, but kept, to find the box. A port of the Perl
+-- in the old ~/.bin/rex-agent; test/run.lua checks it against that output.
+function M.visible_text(vt)
+  local out, faint = {}, false
+  local i, n = 1, #vt
+  while i <= n do
+    local esc = vt:find("\27", i, true) or (n + 1)
+    if esc > i then
+      local text = vt:sub(i, esc - 1)
+      if not faint or text:gsub("\226\148\128", ""):match("^%s*$") then out[#out + 1] = text end
+    end
+    if esc > n then break end
+    local nxt = vt:sub(esc + 1, esc + 1)
+    if nxt == "[" then
+      local params, final, stop = vt:match("^%[([0-9;?]*)([A-Za-z])()", esc + 1)
+      if final then
+        if final == "m" and not params:find("?", 1, true) then
+          local p = {}
+          for field in (params .. ";"):gmatch("([^;]*);") do p[#p + 1] = tonumber(field) or 0 end
+          if #p == 0 then p = { 0 } end
+          local k = 1
+          while k <= #p do
+            local c = p[k]
+            k = k + 1
+            if c == 0 or c == 22 or c == 39 then faint = false
+            elseif c == 2 then faint = true
+            elseif c == 38 and p[k] == 2 then
+              local r, g, b = p[k + 1], p[k + 2], p[k + 3]
+              k = k + 4
+              faint = (r ~= nil and r == g and g == b)
+            elseif c == 38 and p[k] == 5 then k = k + 2; faint = false
+            elseif (c >= 30 and c <= 37) or (c >= 91 and c <= 97) then faint = false
+            elseif c == 90 then faint = true
+            end
+          end
+        end
+        i = stop
+      else
+        i = esc + 1
+      end
+    elseif nxt == "]" then
+      -- OSC: up to BEL or ESC \.
+      local bel = vt:find("\7", esc + 2, true)
+      local st = vt:find("\27\\", esc + 2, true)
+      local stop = (bel and (not st or bel < st)) and bel + 1 or (st and st + 2) or (n + 1)
+      i = stop
+    else
+      i = esc + 1
+    end
+  end
+  return (table.concat(out):gsub("\r", ""))
+end
+
+-- The text in Claude Code's prompt box (between the last two rules), with
+-- whitespace removed, as the Perl did; "" when there is none.
+function M.prompt_box_text(vt)
+  local text = M.visible_text(vt):gsub("\194\160", " ")
+  local lines = {}
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
+  local rules = {}
+  for k = #lines, 1, -1 do
+    local l = lines[k]
+    if l:find("──", 1, true) and l:gsub("─", ""):gsub("[ \t]", "") == "" then
+      rules[#rules + 1] = k
+      if #rules == 2 then break end
+    end
+  end
+  if #rules < 2 then return "" end
+  local out = {}
+  for k = rules[2] + 1, rules[1] - 1 do
+    local t = lines[k]:gsub("^[ \t]*❯", ""):gsub("[ \t]", ""):gsub("│", "")
+    out[#out + 1] = t
+  end
+  return table.concat(out)
+end
+
+-- What is typed into the agent's prompt ("" when nothing). pi says so itself
+-- (rex.ts keeps a flag file while its editor has text); Claude Code's prompt
+-- box is read off the screen. Other agents: always "".
+function M.draft(session_id, block_id, agent)
+  agent = agent or M.detect_agent(session_id, block_id)
+  if agent == "pi" then
+    return M.read_file(M.DRAFT_DIR .. "/" .. M.uuid(block_id)) and "(typing in pi)" or ""
+  elseif agent == "claude" then
+    local r = bcall("format", {
+      session_id = session_id, block_id = block_id, format = "vt",
+      area = { from = { tag = "active", x = 0, y = 0 } },
+    })
+    return r and r.content and M.prompt_box_text(r.content) or ""
+  end
+  return ""
+end
+
+-- Paste `text` into the agent's prompt and submit it, once its prompt holds
+-- no draft (waiting up to `wait` seconds, default 600). SCRIPTS ONLY: it
+-- sleeps. Returns true, or nil and why.
+function M.send(session_id, block_id, text, wait)
+  if not text or text == "" then return nil, "Nothing to send" end
+  local agent = M.detect_agent(session_id, block_id)
+  local limit = tonumber(wait) or 600
+  local waited = 0
+  while M.draft(session_id, block_id, agent) ~= "" do
+    if waited >= limit then return nil, "The agent's prompt still has a draft after " .. limit .. "s" end
+    rex.sleep(0.5)
+    waited = waited + 0.5
+  end
+  -- Bracketed paste, so the agent takes it as one message, then Enter.
+  local _, err = bcall("write", { session_id = session_id, block_id = block_id, data = "\27[200~" .. text .. "\27[201~" })
+  if err ~= nil then return nil, tostring(err) end
+  rex.sleep(0.2)
+  bcall("write", { session_id = session_id, block_id = block_id, data = "\r" })
+  return true
+end
+
+-- ---- starting agents -------------------------------------------------------
+
+-- The shell command that starts `agent` with opts { model, effort, prompt,
+-- prompt_file }. A prompt goes through a file, so no quoting can break it.
+function M.spawn_command(agent, o)
+  if not M.KNOWN[agent] then error("unknown agent: " .. tostring(agent), 0) end
+  local parts = { agent }
+  if o.model then parts[#parts + 1] = "--model " .. M.shell_quote(o.model) end
+  if o.effort then
+    if agent == "claude" then parts[#parts + 1] = "--effort " .. M.shell_quote(o.effort)
+    elseif agent == "pi" then parts[#parts + 1] = "--thinking " .. M.shell_quote(o.effort) end
+  end
+  local file = o.prompt_file
+  if not file and o.prompt and o.prompt ~= "" then
+    file = string.format("%s/rex-agents/prompts/%d-%04d.md", RUNTIME, os.time(), math.random(0, 9999))
+    M.write_file(file, o.prompt)
+    parts[#parts + 1] = '"$(cat ' .. M.shell_quote(file) .. " && rm -f " .. M.shell_quote(file) .. ')"'
+  elseif file then
+    parts[#parts + 1] = '"$(cat ' .. M.shell_quote(file) .. ')"'
+  end
+  return table.concat(parts, " ")
+end
+
+local SPLITS = {
+  right = { "horizontal", "after" }, left = { "horizontal", "before" },
+  below = { "vertical", "after" }, above = { "vertical", "before" },
+}
+
+-- Start an agent in a new tab, or beside `o.anchor` (a block) when `o.split`
+-- is right/left/below/above. It runs in your login shell (so PATH, nvm and
+-- the rest are as in any tab) and leaves you at that shell when it exits.
+-- Returns { block_id, window_id?, agent, command }.
+function M.spawn(session_id, o)
+  local agent = o.agent
+  if agent == nil or agent == "auto" then agent = os.getenv("REX_DEFAULT_AGENT") or "claude" end
+  local command = M.spawn_command(agent, o)
+  local layout = rex.layout.block{
+    flavor = TERMINAL .. ".shell",
+    label = o.label,
+    options = { cwd = o.cwd, initial_input = command .. "\r" },
+  }
+  local focus = o.focus ~= false
+  local r, err
+  if o.split then
+    local how = SPLITS[o.split]
+    if not how then error("split is right, left, below or above", 0) end
+    if not o.anchor then error("a split needs a block to split beside", 0) end
+    r, err = rex.call("session.new_split", {
+      session_id = session_id, anchor_id = o.anchor, direction = how[1], side = how[2],
+      ratio = o.ratio or 0.5, layout = layout, focus = focus,
+    })
+  else
+    r, err = rex.call("session.new_window", {
+      session_id = session_id, window_label = o.label or agent, layout = layout, focus = focus,
+    })
+  end
+  if err ~= nil or not r then error("could not open the agent's pane: " .. tostring(err), 0) end
+  return { block_id = r.block_ids and r.block_ids[1], window_id = r.window_id, agent = agent, command = command }
+end
+
+-- ---- git and pull requests -------------------------------------------------
+
+local function lines(s)
+  local out = {}
+  for l in (s or ""):gmatch("[^\n]+") do out[#out + 1] = l end
+  return out
+end
+
+-- One git process for everything agent_status shows about a checkout:
+-- { top, common, branch, dirty, ahead, behind (vs upstream), base,
+--   base_ahead, base_behind } or nil when cwd is not in a repo.
+-- `base` is origin/HEAD (the remote's default branch), detected.
+local GIT_SCRIPT = [[
+cd "$1" 2>/dev/null || exit 1
+git rev-parse --show-toplevel --git-common-dir 2>/dev/null || exit 1
+git status --porcelain=v2 --branch 2>/dev/null
+b=$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)
+if [ -z "$b" ]; then
+  for c in origin/main origin/master; do
+    git rev-parse -q --verify "$c" >/dev/null 2>&1 && { b=$c; break; }
+  done
+fi
+[ -n "$b" ] && printf '## base %s %s\n' "$b" "$(git rev-list --left-right --count "$b"...HEAD 2>/dev/null)"
+]]
+
+function M.git_info(cwd)
+  if not cwd or cwd == "" then return nil end
+  local r = rex.exec({ "/bin/sh", "-c", GIT_SCRIPT, "sh", cwd }, { timeout = 10 })
+  if not r or not r.ok then return nil end
+  local l = lines(r.stdout)
+  local info = { top = l[1], common = l[2], dirty = 0, ahead = 0, behind = 0 }
+  if info.common and info.common:sub(1, 1) ~= "/" then info.common = info.top .. "/" .. info.common end
+  for k = 3, #l do
+    local line = l[k]
+    local head = line:match("^# branch%.head (.+)$")
+    local a, b = line:match("^# branch%.ab %+(%d+) %-(%d+)$")
+    local base, bb, ba = line:match("^## base (%S+) (%d+)%s+(%d+)$")
+    if head then info.branch = head ~= "(detached)" and head or nil
+    elseif a then info.ahead, info.behind = tonumber(a), tonumber(b)
+    elseif base then info.base, info.base_behind, info.base_ahead = base, tonumber(bb), tonumber(ba)
+    elseif not line:match("^#") then info.dirty = info.dirty + 1
+    end
+  end
+  return info
+end
+
+local CACHE_DIR = HOME .. "/.cache/rex-agents"
+M.PR_TTL = 90
+
+-- One CI word from a PR's statusCheckRollup: fail, pending, pass, or nil.
+function M.ci_summary(rollup)
+  if type(rollup) ~= "table" or #rollup == 0 then return nil end
+  local pending = false
+  for _, c in ipairs(rollup) do
+    local s = (c.conclusion or c.state or ""):upper()
+    if s == "FAILURE" or s == "ERROR" or s == "CANCELLED" or s == "TIMED_OUT" or s == "ACTION_REQUIRED" then
+      return "fail"
+    end
+    if (c.status and c.status:upper() ~= "COMPLETED") or s == "PENDING" or s == "EXPECTED" or s == "" then
+      pending = true
+    end
+  end
+  return pending and "pending" or "pass"
+end
+
+-- Open PRs of the repo at `top` (common dir `common`, the cache key), by head
+-- branch: { [branch] = { number, draft, review, ci, url } }. One
+-- `gh pr list` per repo, cached for PR_TTL seconds. Returns {} and a reason
+-- when gh is missing or fails (a repo not on GitHub, for one).
+function M.pr_map(top, common, fresh)
+  local key = CACHE_DIR .. "/prs" .. (common or top):gsub("[^%w%-_.]", "%%")  .. ".json"
+  if not fresh then
+    local cached = M.read_file(key)
+    local ok, data = pcall(function() return cached and rex.json.decode(cached) end)
+    if ok and data and data.at and os.time() - data.at < M.PR_TTL then return data.prs or {} end
+  end
+  local r, err = rex.exec({ "gh", "pr", "list", "--state", "open", "--limit", "200", "--json",
+    "number,headRefName,isDraft,reviewDecision,statusCheckRollup,url" }, { cwd = top, timeout = 20 })
+  if not r then return {}, tostring(err) end
+  if not r.ok then return {}, "gh: " .. (r.stderr:match("^[^\n]*") or "failed") end
+  local prs = {}
+  for _, pr in ipairs(rex.json.decode(r.stdout) or {}) do
+    prs[pr.headRefName] = {
+      number = pr.number, draft = pr.isDraft or nil, url = pr.url,
+      review = (pr.reviewDecision and pr.reviewDecision ~= "") and pr.reviewDecision:lower() or nil,
+      ci = M.ci_summary(pr.statusCheckRollup),
+    }
+  end
+  M.write_file(key, rex.json.encode({ at = os.time(), prs = prs }))
+  return prs
+end
+
+return M

@@ -5,6 +5,12 @@
 local terminal = "com.superlogical.terminal"
 local shell = terminal .. ".shell"
 
+-- A Rex server restart brings panes back and re-runs the program each one
+-- reported for that (Program Resume, OSC 7577) when a rule trusts it. Claude
+-- Code's rule is built in; pi's is not yet in this Rex, and pi reports
+-- "pi --session <id>" through ~/.pi/agent/extensions/rex.ts.
+rex.set("resume.trust.pi", { command = { "pi", "--session", rex.match.uuid } })
+
 local function shell_quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
 end
@@ -446,3 +452,8 @@ rex.bind("cmd+shift+j", "previous_agent")
 -- board/board.lua explains them. Which board is per machine: ~/.config/vb/settings
 -- (board/settings.example). With no settings file the actions load and say so when used.
 dofile((os.getenv("HOME") or "") .. "/.config/rex/board/board.lua")
+
+-- Coding agents, the same for Claude Code and pi: list, start, message, and
+-- see them across branches and PRs (cmd+shift+f). agents/init.lua
+-- explains them.
+dofile((os.getenv("HOME") or "") .. "/.config/rex/agents/init.lua")
