@@ -1,0 +1,15 @@
+# Folders whose repos coding agents trust without asking: Claude Code's
+# "Do you trust this folder?" and pi's "Trust project folder?" are answered
+# yes for these and everything inside them (a trusted parent covers its
+# subfolders, worktrees included). Applied by ~/.bin/agent-trust, which
+# install.sh runs. One folder per line; ~ is your home. Not $HOME itself:
+# Claude Code never records trust for the home folder.
+#
+# Trust means a repo's own agent config (.claude/settings.json hooks, .mcp.json,
+# .pi extensions) loads without a prompt, so list folders of your own code,
+# not ones where you unpack strangers' repos.
+~/Dev
+~/code
+~/lab
+~/Notes
+~/.dotfiles

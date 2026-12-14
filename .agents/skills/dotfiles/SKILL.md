@@ -1,0 +1,113 @@
+---
+name: dotfiles
+description: Jacob's dotfiles at ~/.dotfiles, which hold his whole dev setup (Rex, nvim, zsh, git, Claude Code and pi config, shared agent instructions and skills, yazi, lazygit, Hunk, aerospace, ghostty, the ~/.bin scripts, the install scripts). What each part is, how it reaches $HOME (GNU stow links), how to change it safely, how to apply a change to each tool, how to add a tool so a fresh machine gets it, and when and how to re-run the install. Use from any folder whenever he asks to change, fix, add to or explain his setup or config ("in my dotfiles", "my nvim/rex/zsh/git config", "add a keybinding", "install X for good", "re-run install"), or to hand such a change to another agent.
+---
+
+# Dotfiles
+
+`~/.dotfiles` is a git repo that holds Jacob's whole macOS dev setup. It is linked into `$HOME` with GNU stow, and set up on a fresh machine by `./install.sh`. It is **public** (`github.com/hjaykl/dotfiles`) and used on more than one Mac (the work laptop, and the mini at home).
+
+You may be working in some other project when this comes up. Make the change in `~/.dotfiles`, not in that project, and keep it out of that project's git. If Jacob says to delegate it, see [Handing it to another agent](#handing-it-to-another-agent).
+
+## What's where
+
+| Repo path | Program / purpose | Notes |
+|---|---|---|
+| `.agents/AGENTS.md` | Global instructions for **every** coding agent | `~/.claude/CLAUDE.md` and `~/.pi/agent/AGENTS.md` link here. |
+| `.agents/skills/<name>/` | Skills for every agent (`lead`, `teammate`, `dotfiles`, `hunk-review`, …) | Pi reads `~/.agents/skills`; `install.sh` links each into `~/.claude/skills`. |
+| `.claude/` | Claude Code's live folder (`~/.claude` **is** this folder) | Only `CLAUDE.md` (a link) and `skills/` are tracked. `settings.json`, sessions, history etc. are machine-local app state, gitignored: never commit them. Claude-only skills live in `.claude/skills/`. |
+| `.pi/agent/` | Pi's live folder (`~/.pi` **is** `.pi`) | Tracked: `extensions/` (incl. `rex.ts`), `skills/` (pi-only), `AGENTS.md` (link). `.env`, `auth.json`, `sessions/`, `*.json` are gitignored. |
+| `.config/rex/init.lua` | Rex (terminal) keys, popups, actions | Loads `board/board.lua` and `agents/init.lua` (agent tools; tests in `agents/test/`). |
+| `.config/nvim/` | Neovim 0.12 (`init.lua`, `lua/config/{options,keymaps}.lua`, `plugin/*.lua`, `lsp/*.lua`) | Plugins via built-in `vim.pack` (`nvim-pack-lock.json`). New language: the `add-language` skill. |
+| `.zshrc` | zsh | Secrets come from `~/.env` (not in the repo). |
+| `.gitconfig` | git | |
+| `.config/lazygit/`, `.config/yazi/`, `.config/hunk/`, `.config/bat/` | lazygit, yazi, Hunk (diff review; `extensions/agent-send.ts`), bat (theme) | |
+| `.config/aerospace/aerospace.toml` | AeroSpace (tiling window manager) | |
+| `.config/ghostty/config` | Ghostty | Not installed on every machine. |
+| `.config/opencode/` | opencode | Not installed on every machine. |
+| `.config/wt/roots` | Folders `wt` / the worktree popup list repos from | |
+| `.config/agents/trusted-roots` | Folders whose repos Claude Code and pi trust without a dialog (and all subfolders) | Applied by `~/.bin/agent-trust` (install runs it). A new agent stuck on a trust dialog: add its root here and run `agent-trust`, with Jacob's OK. |
+| `.bin/` → `~/.bin` | Scripts on PATH: `wt`/`wt-ui` (worktrees as Rex sessions), `nvr`/`nvim-*` (session nvim), `rex-agent`, `hunk-open`/`hunk-listen`, `lazygit-*`, `kill-port`, `new-app`, `vb-as` | `.bin/lib/` holds helpers (`nvim-session.sh`, `wt-list.lua`). |
+| `board/` | A local Vercel Board server (`npm ci` by install) | Repo-only, not linked into `$HOME`. |
+| `Brewfile`, `install-npm.sh`, `install.sh` | What a fresh machine installs | See below. |
+| `docs/plans/` | Design notes and plans | |
+
+`.stow-local-ignore` lists what stays repo-only (install scripts, README, `board/`…).
+
+## How the links work (read before creating files)
+
+- `stow --target="$HOME" --restow .` links the repo into `$HOME`. Most files are linked one by one. Some folders are linked whole, so the live folder is the repo folder: `~/.claude` and `~/.pi` on the mini, and `~/.config/rex` etc. where stow could fold them.
+- So **editing `~/.config/...` edits the repo.** Check with `readlink -f <path>`. If it doesn't resolve into `~/.dotfiles`, edit the repo copy and restow.
+- A **new file** in the repo shows up in `$HOME` only after a restow (or `./install.sh`), unless its folder is linked whole.
+- **Don't `ln -s` from the repo into a folder that already is the repo** (`~/.pi/agent/extensions`, `~/.claude/skills` when `~/.claude` is the repo). It replaces the file with a link to itself and the content is lost. `install.sh` guards these cases (`pwd -P` comparisons); copy that pattern.
+- `.claude` is gitignored as a whole: a new tracked file under it needs `git add -f`.
+- A shared skill is a folder in `.agents/skills/`. `./install.sh` (or the loop in it) links it into `~/.claude/skills`. Validate its frontmatter: an unquoted `: ` in `description` breaks pi's YAML parser.
+
+## Changing something
+
+1. **Look first:** `git -C ~/.dotfiles status -sb`. Note the branch and any uncommitted changes. Others' changes aren't yours: leave them, and don't stage them.
+2. Edit in `~/.dotfiles`, following the style of the file around it. The comments there explain intent, so keep them true.
+3. **Apply it** (table below), and check it works.
+4. **Commit only when Jacob asks.** Branch first if you're on `main`. Stage only your files, by path. End the message with the attribution lines your harness gives. Push only when asked.
+5. **Public repo:** no secrets or tokens (they belong in `~/.env`, `~/.pi/agent/.env`, or the environment), no work-internal content (company repo names, tickets, internal URLs), no personal emails.
+6. Say what changed and what Jacob needs to do: reload something, restart an app, or pull on the other Mac.
+
+### Applying a change
+
+| Changed | Apply with |
+|---|---|
+| Rex `init.lua` / `board/` / `agents/` | `rex config check`, then `rex config reload`. Try one action first with `rex do ~/.config/rex/init.lua --action <name> …`. Agent tools: `rex do ~/.config/rex/agents/test/run.lua`. |
+| nvim | `:restart` in nvim (0.12), or quit and reopen. Don't restart Jacob's nvim without asking. Test headless with `nvim --headless -c 'qa'` (errors print). |
+| zsh | New shells pick it up. Check with `zsh -n ~/.zshrc`. Don't `exec zsh` in Jacob's panes. |
+| git, lazygit, yazi, Hunk, wt | Next time they start. lazygit and yazi are Rex popups, so they start fresh each time. |
+| bat theme | `bat cache --build` |
+| AeroSpace | `aerospace reload-config` |
+| Ghostty | Reload config in the app (cmd+shift+,) |
+| Claude Code | Skills and `settings.json` are picked up live. `AGENTS.md` (= `CLAUDE.md`) at the next start. |
+| pi | `/reload` in pi (extensions, skills). `AGENTS.md` at the next start. |
+| `.agents/AGENTS.md` | Both agents read it at start: new sessions get it. |
+| A new file anywhere | `cd ~/.dotfiles && stow --target="$HOME" --restow .` |
+| A new shared skill | Restow, then link it into `~/.claude/skills` (re-run `./install.sh`, or `ln -s ../../.agents/skills/<name> ~/.claude/skills/<name>` if `~/.claude/skills` is a real folder) |
+
+## Adding a tool (so a fresh machine gets it)
+
+If the setup depends on something you install (an LSP, formatter, CLI tool, runtime, app), record it, or the next bootstrap is silently broken:
+- Homebrew formula or cask: add it to `Brewfile`, then `brew bundle --file ~/.dotfiles/Brewfile`.
+- Global npm package: an `npm install -g <pkg>` line in `install-npm.sh`, then run it.
+- Anything else (curl installer, `cargo install`, a binary): a labelled `# --- Name ---` section in `install.sh`, written to be safe to re-run (check before installing).
+
+Installing something on Jacob's machine is his call. Say what you'd install and where you'd record it, unless he asked for it.
+
+## Re-running the install
+
+`./install.sh` (run from `~/.dotfiles`) is **safe to re-run**. Each step checks before acting. It does, in order:
+1. Homebrew, then `brew bundle`
+2. stow links, the shared `AGENTS.md` link, and links for each shared skill into `~/.claude/skills`
+3. nvm Node, then `install-npm.sh`
+4. the board's `npm ci`
+5. Rex (only a reminder: it's installed by hand)
+6. Claude Code and its MCP servers (Kagi, Gitea when `GITEA_MCP_URL`/`GITEA_MCP_TOKEN` are set), then folder trust for agents (`agent-trust`)
+7. Hunk
+8. pi and its extension links
+
+Run the whole thing after pulling on another machine, or after adding a tool or a new file. For a single piece, run just that step:
+
+| Need | Run |
+|---|---|
+| New or moved files linked | `stow --target="$HOME" --restow .` |
+| Brewfile change | `brew bundle --file ~/.dotfiles/Brewfile` |
+| npm globals | `./install-npm.sh` |
+| Everything, e.g. after a pull | `./install.sh` |
+
+It takes a few minutes and prints `==> …` per step. Run it in a background Rex tab so Jacob can watch: `rex run -s "$REX_SESSION" --focus=false --label install -c ~/.dotfiles -- ./install.sh`, then `rex wait` / `rex capture`. Read the output for failures. Some steps only warn: Rex not installed, Gitea variables missing.
+
+## Handing it to another agent
+
+When Jacob says to delegate a dotfiles change (or you'd rather not interrupt your own task), use the `lead` skill.
+- **Start it in `~/.dotfiles`:** `agent_spawn cwd=$HOME/.dotfiles label=dotfiles-<what> focus=false prompt="<what to change and why, in this repo; apply it and check it; don't commit unless told>"`.
+- **If `~/.dotfiles` is busy** (another agent works there, or there are uncommitted changes that aren't the helper's), give the helper its own worktree: `cd ~/.dotfiles && wt new <branch> --claude|--pi "<brief>" --no-switch`. Applying the change still happens from the main checkout once it's merged, because the links point there.
+- Wait for its answer in the background, check what it says against `git -C ~/.dotfiles diff`, and tell Jacob.
+
+## Other machines
+
+The same repo runs on the work laptop and the mini. A change reaches the other machine when it's pushed and pulled there, followed by `./install.sh` (or just the apply step). Don't assume a tool exists everywhere (Ghostty and opencode aren't on the mini). Work on another machine through Rex (`rex -S <host>`), as `AGENTS.md` says.

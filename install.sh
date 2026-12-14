@@ -115,6 +115,12 @@ if ! "$CLAUDE_BIN" mcp get gitea >/dev/null 2>&1; then
   fi
 fi
 
+# --- Folder trust for coding agents (.config/agents/trusted-roots) ---
+# Claude Code and pi ask "trust this folder?" before working in a new repo,
+# which stops agents started in Rex tabs. Trust the listed folders (and
+# everything inside them) once. After Claude Code, so ~/.claude.json exists.
+"$DOTFILES_DIR/.bin/agent-trust" || echo "==> agent-trust failed (is jq installed?)"
+
 # --- Hunk (diff viewer: git pager/difftool, lazygit pager) ---
 if ! command -v hunk >/dev/null 2>&1 && [ ! -x "$HOME/.hunk/bin/hunk" ]; then
   echo "==> Installing Hunk..."
