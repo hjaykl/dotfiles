@@ -7,6 +7,7 @@
 --   agent_draft block=…         what is typed in an agent's prompt
 --   agent_spawn …               start claude / pi in a new tab or a split
 --   agent_send block=… text=…   message an agent (waits for you to finish typing in it)
+--   (rex-agent wait BLOCK: a script, not an action: wait for an agent's answer)
 --   agent_status                agents × branch × PR × CI × review, most urgent first
 --   agent_pick     (cmd+shift+f) the same, in the palette; Enter goes there
 --   agent_name_tabs             tab labels → "#123 branch (agent)"
@@ -82,22 +83,38 @@ rex.action{
   title = "Agents: Draft",
   description = "What is typed into an agent's prompt (\"\" when nothing).",
   category = "Agents",
-  args = { block = "string", session = "string?" },
+  args = { block = "string" },
   run = function(ctx, args)
-    return lib.draft(args.session or ctx.session_id, args.block)
+    local block = args.block:find(":", 1, true) and args.block or ("block:" .. args.block)
+    return lib.draft(lib.session_of(block) or ctx.session_id, block)
   end,
 }
+
+-- A line for the end of a message from one agent to another: who it is from,
+-- and that the final answer goes back (the sender collects it with
+-- `rex-agent wait`). Empty when the sender (the pane that ran the action)
+-- is not an agent.
+local function reply_line(ctx)
+  if not ctx.block_id then return "" end
+  for _, a in ipairs(lib.agents(ctx.session_id)) do
+    if a.block_id == ctx.block_id then
+      return string.format('\n\n(from %s in tab "%s", the lead. Do just this and end your turn with a short summary, which goes back to it)',
+        a.agent, a.tab)
+    end
+  end
+  return ""
+end
 
 rex.action{
   name = "agent_spawn",
   title = "Agents: Start an Agent",
-  description = "Start Claude Code or pi in a new tab, or beside the focused pane with split=right|left|below|above.",
+  description = "Start Claude Code or pi in a new tab of this session (session=<label or id> for another, new_session=<label> for a new one), or beside the focused pane with split=right|left|below|above. Started by an agent with a prompt, the prompt says who it is from (reply=false leaves it off); collect the answer with `rex-agent wait <block>`.",
   category = "Agents",
   keywords = "claude pi new spawn",
   args = {
     agent = "string?", cwd = "string?", label = "string?", split = "string?", anchor = "string?",
     ratio = "number?", prompt = "string?", prompt_file = "string?", model = "string?",
-    effort = "string?", focus = "boolean?", session = "string?",
+    effort = "string?", focus = "boolean?", session = "string?", new_session = "string?", reply = "boolean?",
   },
   run = function(ctx, args)
     local o = {}
@@ -107,7 +124,26 @@ rex.action{
       o.cwd = fg and fg.cwd
     end
     if o.split and not o.anchor then o.anchor = ctx.block_id end
-    return lib.spawn(args.session or ctx.session_id, o)
+    -- Started by an agent with a first task: say who it is from (as
+    -- agent_send does).
+    if (o.prompt or o.prompt_file) and args.reply ~= false then
+      local line = reply_line(ctx)
+      if line ~= "" then
+        if o.prompt_file then
+          o.prompt = lib.read_file(o.prompt_file) or error("cannot read " .. o.prompt_file, 0)
+          o.prompt_file = nil
+        end
+        o.prompt = o.prompt .. line
+      end
+    end
+    local target = ctx.session_id
+    if args.session then
+      target = lib.find_session(args.session) or error("no session called " .. args.session .. " (new_session= makes one)", 0)
+      if target ~= ctx.session_id then o.anchor = args.anchor end -- don't split beside a pane elsewhere
+    end
+    local r = lib.spawn(target, o)
+    if r.block_id and o.prompt then r.wait = "rex-agent wait " .. r.block_id end
+    return r
   end,
 }
 
@@ -271,6 +307,9 @@ rex.action{
 -- Send `text` to an agent without waiting here: a detached cli.lua waits for
 -- any draft, then pastes it.
 local function send_later(session_id, block_id, text, wait)
+  -- Now, not when it lands: a wait started right after this must not take
+  -- the agent's previous "done" for the answer.
+  lib.mark_sent(block_id)
   local rex_bin = lib.read_file(REX) and REX or "rex"
   local h, err = rex.exec.start({ rex_bin, "do", "-s", session_id, HERE .. "/cli.lua",
     "cmd=send", "block=" .. block_id, "text=" .. text, "wait=" .. tostring(wait or 600) },
@@ -281,13 +320,13 @@ end
 rex.action{
   name = "agent_send",
   title = "Agents: Send a Message",
-  description = "Paste a message (text= or file=) into an agent's prompt and submit it. Returns at once; delivery waits in the background while someone is typing in that prompt (up to wait= seconds, default 600).",
+  description = "Paste a message (text= or file=) into an agent's prompt and submit it. Returns at once; delivery waits in the background while someone is typing in that prompt (up to wait= seconds, default 600). Sent from an agent, it ends with a line saying who it is from (reply=false leaves it off). Collect the answer with `rex-agent wait <block>` (in the background).",
   category = "Agents",
   keywords = "relay message paste prompt",
-  args = { block = "string", text = "string?", file = "string?", wait = "number?", session = "string?" },
+  args = { block = "string", text = "string?", file = "string?", wait = "number?", reply = "boolean?" },
   run = function(ctx, args)
-    local sid = args.session or ctx.session_id
     local block = args.block:find(":", 1, true) and args.block or ("block:" .. args.block)
+    local sid = lib.session_of(block) or error("no block " .. block .. " in any session", 0)
     if block == ctx.block_id then error("not sending to the pane that asked", 0) end
     local text = args.text
     if args.file then
@@ -297,8 +336,10 @@ rex.action{
     if not text or text == "" then error("text= or file= is required", 0) end
     local agent = lib.detect_agent(sid, block)
     if not agent then error("no coding agent in " .. block, 0) end
+    if args.reply ~= false then text = text .. reply_line(ctx) end
     send_later(sid, block, text, args.wait)
-    return { queued = true, block_id = block, agent = agent, typing = lib.draft(sid, block, agent) ~= "" }
+    return { queued = true, block_id = block, agent = agent, typing = lib.draft(sid, block, agent) ~= "",
+      wait = "rex-agent wait " .. block }
   end,
 }
 
@@ -321,6 +362,7 @@ rex.action{
       end
     end
     local asked = {}
+    local reply = reply_line(ctx)
     for _, r in ipairs(status_rows(sid)) do
       local built_on = false
       -- base= is the branch that landed, not the default branch itself
@@ -342,7 +384,7 @@ rex.action{
           or ("This branch is " .. r.behind .. " commit(s) behind `" .. onto .. "`. Rebase it: `git rebase " .. onto .. "`.")
         local text = "[lead] " .. how .. " I have already fetched. Resolve any conflicts, run the checks, then `git push --force-with-lease` if the branch is on the remote. Reply briefly with what changed."
         asked[#asked + 1] = { tab = r.tab, branch = r.branch, block_id = r.block_id, built_on = built_on or nil, behind = r.behind }
-        if not args.dry_run then send_later(r.session_id, r.block_id, text) end
+        if not args.dry_run then send_later(r.session_id, r.block_id, text .. reply) end
       end
     end
     return { asked = asked, dry_run = args.dry_run or nil }

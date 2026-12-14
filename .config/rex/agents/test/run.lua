@@ -46,6 +46,32 @@ check("box side bars dropped", lib.prompt_box_text(box("│ hi │")), "hi")
 check("only the last box counts", lib.prompt_box_text(box("❯ old") .. box("❯ new")), "new")
 check("no box", lib.prompt_box_text("hello\n"), "")
 
+-- Final answers from transcripts (Claude Code and pi line formats).
+local function claude_entry(o)
+  if o.type ~= "assistant" and o.type ~= "user" then return nil end
+  return (o.message or {}).role, (o.message or {}).content
+end
+local function jl(t) return table.concat(t, "\n") end
+local c_prompt = '{"type":"user","message":{"role":"user","content":"do it"}}'
+local c_tool = '{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"1"}]}}'
+local c_result = '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"1"}]}}'
+local function c_text(t) return '{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"' .. t .. '"}]}}' end
+local meta = '{"type":"ai-title","title":"x"}'
+check("answer after tools", lib.final_answer(jl{ c_prompt, c_tool, c_result, c_text("Done."), meta }, claude_entry), "Done.")
+check("answer in parts", lib.final_answer(jl{ c_prompt, c_text("One."), c_text("Two.") }, claude_entry), "One.\n\nTwo.")
+check("not written yet: no old answer", lib.final_answer(jl{ c_prompt, c_text("Old."), c_prompt }, claude_entry), nil)
+check("mid-turn: nothing after a tool result", lib.final_answer(jl{ c_prompt, c_tool, c_result }, claude_entry), nil)
+local function pi_entry(o)
+  if o.type ~= "message" then return nil end
+  return (o.message or {}).role, (o.message or {}).content
+end
+check("pi answer", lib.final_answer(jl{
+  '{"type":"message","message":{"role":"user","content":[{"type":"text","text":"q"}]}}',
+  '{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"A"},{"type":"toolCall"}]}}',
+  '{"type":"message","message":{"role":"toolResult","content":[{"type":"text","text":"r"}]}}',
+  '{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Final"}]}}',
+}, pi_entry), "Final")
+
 -- CI summary.
 check("ci none", lib.ci_summary({}), nil)
 check("ci pass", lib.ci_summary({ { status = "COMPLETED", conclusion = "SUCCESS" } }), "pass")

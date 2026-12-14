@@ -109,6 +109,29 @@ local function session_labels()
   return out
 end
 
+-- A session by id ("session:…") or label. Returns its id, or nil.
+function M.find_session(name)
+  if not name or name == "" then return nil end
+  local list = rex.call("session.list", {})
+  for _, s in ipairs(list and list.sessions or {}) do
+    if s.session_id == name or s.session_id == "session:" .. name or s.label == name then return s.session_id end
+  end
+  return nil
+end
+
+-- The session a block is in (blocks keep their id when a tab moves), or nil.
+function M.session_of(block_id)
+  local list = rex.call("session.list", {})
+  for _, s in ipairs(list and list.sessions or {}) do
+    rex.call("session.attach", { session_id = s.session_id })
+    local blocks = rex.call("session.list_blocks", { session_id = s.session_id })
+    for _, b in ipairs(blocks and blocks.blocks or {}) do
+      if b.block_id == block_id then return s.session_id end
+    end
+  end
+  return nil
+end
+
 -- Every agent pane in `session_id` (or in every session):
 --   { session_id, session, window_id, tab, block_id, agent, cwd,
 --     state?, msg?, resume? }
@@ -289,7 +312,182 @@ function M.send(session_id, block_id, text, wait)
   if err ~= nil then return nil, tostring(err) end
   rex.sleep(0.2)
   bcall("write", { session_id = session_id, block_id = block_id, data = "\r" })
+  M.mark_sent(block_id)
   return true
+end
+
+-- ---- replies -----------------------------------------------------------------
+-- A teammate's reply is its final answer: the agent ends its turn (status
+-- done, or blocked/error), and the text of its last answer is read from its
+-- own transcript, found through the session ID in its resume record. wait()
+-- does that; it runs in scripts only (it sleeps).
+
+M.SENT_DIR = RUNTIME .. "/rex-agents/sent"
+
+local function iso_now() return os.date("!%Y-%m-%dT%H:%M:%SZ") end
+
+-- When a message last went into this agent (agent_spawn, a send): a reply
+-- must come after it, so an old "done" from an earlier task doesn't count.
+function M.mark_sent(block_id)
+  M.write_file(M.SENT_DIR .. "/" .. M.uuid(block_id), iso_now() .. "\n")
+end
+
+function M.sent_at(block_id)
+  return (M.read_file(M.SENT_DIR .. "/" .. M.uuid(block_id)) or ""):match("^(%S+)")
+end
+
+-- { agent, id, cwd } of the conversation running in the pane, from its
+-- resume record (claude --resume <id>, pi --session <id>).
+function M.conversation(session_id, block_id)
+  local r = bcall("program_resume_records", { session_id = session_id, block_id = block_id })
+  for _, rec in ipairs(r and r.records or {}) do
+    if rec.chosen then
+      local c = rec.command or {}
+      local agent = M.basename(c[1])
+      for k = 2, #c - 1 do
+        if c[k] == "--resume" or c[k] == "--session" or c[k] == "-r" then
+          return { agent = agent, id = c[k + 1], cwd = rec.cwd }
+        end
+      end
+    end
+  end
+  return nil
+end
+
+-- The last lines of a file (transcripts can be large).
+local function tail(path, n)
+  local r = rex.exec({ "tail", "-n", tostring(n or 400), path }, { timeout = 10 })
+  return r and r.ok and r.stdout or nil
+end
+
+local function decode(line)
+  local ok, v = pcall(rex.json.decode, line)
+  return ok and v or nil
+end
+
+-- Text parts of a message's content (a string or a list of parts).
+local function text_of(content)
+  if type(content) == "string" then return content end
+  local out = {}
+  for _, part in ipairs(type(content) == "table" and content or {}) do
+    if part.type == "text" and part.text then out[#out + 1] = part.text end
+  end
+  return table.concat(out, "\n")
+end
+
+-- The final answer in a transcript's last lines: the assistant text after
+-- the last user message or tool result, or nil when there is none yet.
+-- `entry(obj)` gives (role, content).
+function M.final_answer(text, entry)
+  local lines = {}
+  for l in (text or ""):gmatch("[^\n]+") do lines[#lines + 1] = l end
+  local parts = {}
+  for k = #lines, 1, -1 do
+    local obj = decode(lines[k])
+    local role, content = entry(obj or {})
+    if role == "assistant" then
+      local t = text_of(content)
+      if t ~= "" then table.insert(parts, 1, t) end
+    elseif role == "user" or role == "toolResult" then
+      -- The turn's start (or its last tool result): nothing after it means
+      -- the answer isn't written yet, never an older turn's answer.
+      break
+    end
+  end
+  return #parts > 0 and table.concat(parts, "\n\n") or nil
+end
+
+-- Claude Code: ~/.claude/projects/<cwd with / and . as ->/<id>.jsonl.
+local function claude_answer(conv)
+  local dir = (conv.cwd or ""):gsub("[/.]", "-")
+  local text = tail(HOME .. "/.claude/projects/" .. dir .. "/" .. conv.id .. ".jsonl")
+  return M.final_answer(text, function(o)
+    if o.type ~= "assistant" and o.type ~= "user" then return nil end
+    local m = o.message or {}
+    -- A user entry that only carries tool results is still a boundary.
+    return m.role, m.content
+  end)
+end
+
+-- pi: ~/.pi/agent/sessions/<folder>/<time>_<id>.jsonl.
+local function pi_answer(conv)
+  local r = rex.exec({ "/bin/sh", "-c", 'ls "$1"/*/*_"$2".jsonl 2>/dev/null | head -n 1', "sh",
+    HOME .. "/.pi/agent/sessions", conv.id }, { timeout = 5 })
+  local path = r and r.ok and r.stdout:match("^[^\n]+")
+  if not path then return nil end
+  return M.final_answer(tail(path), function(o)
+    if o.type ~= "message" then return nil end
+    local m = o.message or {}
+    return m.role, m.content
+  end)
+end
+
+-- The agent's last answer, and where it came from ("transcript" or "screen").
+-- An agent reports done a moment before its transcript has the answer, so
+-- `patience` seconds (scripts only: it sleeps) are spent retrying first.
+function M.last_answer(session_id, block_id, patience)
+  local conv = M.conversation(session_id, block_id)
+  local reader = conv and conv.id and ({ claude = claude_answer, pi = pi_answer })[conv.agent]
+  if reader then
+    local tries = math.max(1, math.floor((patience or 0) / 0.5) + 1)
+    for k = 1, tries do
+      local ok, text = pcall(reader, conv)
+      if ok and text and text ~= "" then return text, "transcript" end
+      if k < tries then rex.sleep(0.5) end
+    end
+  end
+  -- Fallback: the bottom of the screen.
+  local f = bcall("format", { session_id = session_id, block_id = block_id, format = "text", trim = true })
+  local lines = {}
+  for l in (((f and f.content) or "") .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = l end
+  while #lines > 0 and lines[#lines]:match("^%s*$") do lines[#lines] = nil end
+  return table.concat(lines, "\n", math.max(1, #lines - 40)), "screen"
+end
+
+-- The label of the tab a block is in ("tab N" for Rex's default names).
+function M.tab_of(session_id, block_id)
+  local view = rex.call("session.view", { session_id = session_id })
+  local blocks = rex.call("session.list_blocks", { session_id = session_id })
+  local window
+  for _, b in ipairs(blocks and blocks.blocks or {}) do
+    if b.block_id == block_id then window = b.window_id end
+  end
+  for i, w in ipairs(view and view.windows or {}) do
+    if w.window_id == window then
+      local named = w.label and w.label ~= "" and not w.label:match("^Window %x+$")
+      return named and w.label or ("tab " .. i)
+    end
+  end
+  return nil
+end
+
+local ENDS = { done = true, blocked = true, error = true }
+
+-- Wait until the agent in `block_id` has answered: its status became done,
+-- blocked or error after `since` (ISO UTC; default: when a message last went
+-- in, else now), or idle after working there (an interrupted turn). Gives up
+-- after `timeout` seconds. Returns { state, reply?, source?, msg? }.
+-- SCRIPTS ONLY.
+function M.wait(session_id, block_id, since, timeout)
+  since = since or M.sent_at(block_id) or iso_now()
+  local deadline = os.time() + (tonumber(timeout) or 3600)
+  local saw_working = false
+  while true do
+    local st = M.status(session_id, block_id)
+    if st then
+      local fresh = (st.updated_at or ""):sub(1, 19) >= since:sub(1, 19)
+      if fresh and st.state == "working" then saw_working = true end
+      if fresh and (ENDS[st.state] or (st.state == "idle" and saw_working)) then
+        local reply, source = M.last_answer(session_id, block_id, 5)
+        return { state = st.state, msg = st.msg, reply = reply, source = source }
+      end
+    elseif not M.foreground(session_id, block_id) then
+      return { state = "gone" }
+    end
+    if os.time() >= deadline then return { state = "timeout" } end
+    -- Woken by the next status change, or after a few seconds regardless.
+    rex.wait("terminal.program_status_changed", function(ev) return ev.block_id == block_id end, 5)
+  end
 end
 
 -- ---- starting agents -------------------------------------------------------
@@ -321,9 +519,10 @@ local SPLITS = {
 }
 
 -- Start an agent in a new tab, or beside `o.anchor` (a block) when `o.split`
--- is right/left/below/above. It runs in your login shell (so PATH, nvm and
--- the rest are as in any tab) and leaves you at that shell when it exits.
--- Returns { block_id, window_id?, agent, command }.
+-- is right/left/below/above, or as the first tab of a new session labelled
+-- `o.new_session`. It runs in your login shell (so PATH, nvm and the rest
+-- are as in any tab) and leaves you at that shell when it exits.
+-- Returns { block_id, window_id?, session_id, agent, command }.
 function M.spawn(session_id, o)
   local agent = o.agent
   if agent == nil or agent == "auto" then agent = os.getenv("REX_DEFAULT_AGENT") or "claude" end
@@ -335,7 +534,23 @@ function M.spawn(session_id, o)
   }
   local focus = o.focus ~= false
   local r, err
-  if o.split then
+  if o.new_session then
+    if o.split then error("a new session starts with a tab; split= doesn't apply", 0) end
+    if M.find_session(o.new_session) then
+      error("a session called " .. o.new_session .. " exists already: use session=" .. o.new_session, 0)
+    end
+    local created
+    created, err = rex.call("session.create", {
+      label = o.new_session,
+      initial_windows = { { window_label = o.label or agent, layout = layout } },
+    })
+    if created then
+      session_id = created.session_id
+      local w = created.initial_windows and created.initial_windows[1] or {}
+      r = { block_ids = w.block_ids, window_id = w.window_id }
+    end
+  elseif o.split then
+    rex.call("session.attach", { session_id = session_id })
     local how = SPLITS[o.split]
     if not how then error("split is right, left, below or above", 0) end
     if not o.anchor then error("a split needs a block to split beside", 0) end
@@ -344,12 +559,15 @@ function M.spawn(session_id, o)
       ratio = o.ratio or 0.5, layout = layout, focus = focus,
     })
   else
+    rex.call("session.attach", { session_id = session_id }) -- needed for a session other than the caller's
     r, err = rex.call("session.new_window", {
       session_id = session_id, window_label = o.label or agent, layout = layout, focus = focus,
     })
   end
   if err ~= nil or not r then error("could not open the agent's pane: " .. tostring(err), 0) end
-  return { block_id = r.block_ids and r.block_ids[1], window_id = r.window_id, agent = agent, command = command }
+  if r.block_ids and r.block_ids[1] then M.mark_sent(r.block_ids[1]) end
+  return { block_id = r.block_ids and r.block_ids[1], window_id = r.window_id, session_id = session_id,
+    agent = agent, command = command }
 end
 
 -- ---- git and pull requests -------------------------------------------------

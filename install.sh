@@ -26,6 +26,35 @@ mkdir -p "$HOME/.agents/skills"
 echo "==> Linking dotfiles via stow..."
 stow --target="$HOME" --restow .
 
+# --- Shared agent instructions (.agents/AGENTS.md) ---
+# One file for every coding agent: Claude Code reads ~/.claude/CLAUDE.md, pi
+# ~/.pi/agent/AGENTS.md (linked in the pi section). The repo's own
+# .claude/CLAUDE.md is a link to it, so a ~/.claude that is this repo's
+# folder needs nothing; a real ~/.claude gets a link.
+mkdir -p "$HOME/.claude"
+if [ "$(cd "$HOME/.claude" && pwd -P)" != "$(cd "$DOTFILES_DIR/.claude" && pwd -P)" ]; then
+  ln -sfn "$DOTFILES_DIR/.agents/AGENTS.md" "$HOME/.claude/CLAUDE.md"
+fi
+
+# --- Shared agent skills (.agents/skills: pi reads ~/.agents/skills itself) ---
+# Claude Code reads only ~/.claude/skills, so link each shared skill there too:
+# a new skill folder needs no hand-made link. Relative, so the link works
+# whether ~/.claude/skills is this repo's folder or a real one (then it lands
+# on the stowed ~/.agents/skills). A Claude-only skill of the same name wins.
+# Links to shared skills that no longer exist are removed.
+mkdir -p "$HOME/.claude/skills"
+for skill in "$DOTFILES_DIR"/.agents/skills/*/; do
+  name=$(basename "$skill")
+  link="$HOME/.claude/skills/$name"
+  [ -e "$link" ] && [ ! -L "$link" ] && continue
+  ln -sfn "../../.agents/skills/$name" "$link"
+done
+for link in "$HOME"/.claude/skills/*; do
+  if [ -L "$link" ] && [ ! -e "$link" ]; then
+    case "$(readlink "$link")" in ../../.agents/skills/*) rm -f "$link" ;; esac
+  fi
+done
+
 # --- Node via nvm ---
 export NVM_DIR="$HOME/.nvm"
 # shellcheck disable=SC1091
@@ -109,6 +138,8 @@ mkdir -p "$HOME/.pi/agent/extensions"
 if [ "$(cd "$HOME/.pi/agent/extensions" && pwd -P)" != "$(cd "$DOTFILES_DIR/.pi/agent/extensions" && pwd -P)" ]; then
   ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/hunk-listen.ts" "$HOME/.pi/agent/extensions/hunk-listen.ts"
   ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/rex.ts" "$HOME/.pi/agent/extensions/rex.ts"
+  # Global instructions, shared with Claude Code (.agents/AGENTS.md).
+  ln -sfn "$DOTFILES_DIR/.agents/AGENTS.md" "$HOME/.pi/agent/AGENTS.md"
   ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/web-search-kagi.ts" "$HOME/.pi/agent/extensions/web-search-kagi.ts"
   ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/lib" "$HOME/.pi/agent/extensions/lib"
   rm -f "$HOME/.pi/agent/extensions/workflow-modes"  # removed with Herdr

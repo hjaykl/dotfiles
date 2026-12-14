@@ -33,6 +33,9 @@ Work-Mac-local hygiene (not repo changes; do them there): dead `workmux`/`gitnex
 
 ---
 
+## Guiding principle
+Compose tools I chose or built (Rex, Lua, shell, Markdown skills) rather than rely on harness vendor features: the Unix philosophy applied to agentic coding tools. Harness glue stays minimal (status, resume, drafts, one wait tool), and other agents are Rex agents, never built-in subagents.
+
 ## Architecture: 3 Thin Layers
 
 ```
@@ -108,13 +111,15 @@ Rex restores sessions, tabs, panes and labels on a server restart and re-runs ea
 - [x] `agent_pick` (palette, `cmd+shift+f`): same rows in `rex.ui.pick`, Enter jumps to the tab.
 - [x] `agent_name_tabs`: tab labels → `#<PR> <branch> (<agent>)`, keeping a ` ◉ hunk` suffix.
 - [x] `agent_rebase base=<branch>`: sends a rebase instruction (via a detached `cli.lua` send) to agents whose branch is behind the detected base or built on `base`.
-- [x] `agent_send` action: returns at once, a detached `cli.lua` delivers once the prompt has no draft.
-- [x] Shared `.agents/skills/lead/SKILL.md`: how the lead agent (the one you talk to, which relays to the others) uses these, linked into `~/.agents/skills` and `.claude/skills`.
+- [x] `agent_send` action: returns at once, a detached `cli.lua` delivers once the prompt has no draft. From an agent it adds a line saying who it's from.
+- [x] Answers come back as background tasks, not pastes: a teammate just ends its turn, and `rex-agent wait <block>` (`cli.lua cmd=wait`) waits for its status to turn done/blocked/error after the last message went in, then returns its final answer from its transcript (Claude `~/.claude/projects/…/<id>.jsonl`, pi session file; session ID from the resume record), falling back to the screen. Claude Code leads run it with `run_in_background`; pi leads use the `agent_wait` tool in `rex.ts`, which delivers the answer as a `rex-agent-reply` message. Tested with fresh Claude and pi leads from a plain "spawn a new agent in a new rex tab" request.
+- [x] Shared skills: `lead` (the agent you talk to: tools, recipes for round-ups, multi-PR starts, cross-model review, after-merge rebases, restarts) and `teammate` (the agents receiving `[lead]` tasks: scope, ending with a summary as the answer, what not to do).
+- [x] `install.sh` links every `.agents/skills/*` into `~/.claude/skills` (pi reads `~/.agents/skills` itself) and drops links to removed skills.
 - [ ] Retire the `workmux`-based `coordinator` skill on the work Mac.
 - [ ] PR/CI/review columns verified with `gh` (not installed on the mini).
 
 ### Phase 4: Shared instructions & skills (needs the work Mac)
-- [ ] `.agents/AGENTS.md` from the global `CLAUDE.md`; `install.sh` links it to `~/.claude/CLAUDE.md` and `~/.pi/agent/AGENTS.md`.
+- [x] `.agents/AGENTS.md` from the global `CLAUDE.md` (`.claude/CLAUDE.md` and `.pi/agent/AGENTS.md` are links to it; `install.sh` links real `~/.claude` / `~/.pi` folders). Its "Other agents" section sets the rule: no harness built-in subagents or tasks; any request for another agent ("ask another agent", "delegate", "subagent for", …) is a Rex agent via the `lead` skill, in this session unless another is named (`agent_spawn session=` / `new_session=`). Tested: 10/10 fresh Claude and pi leads followed it.
 - [ ] Bring `agent-review`, `dev-review`, `open-pr`, `rebase`/`merge` into `.agents/skills/` from the work Mac. **This repo is public (`hjaykl/dotfiles`): strip work-specific content first.**
 - [ ] `agent_review` / `dev_review` actions replacing their `.sh` scripts (cross-model reviews; `dev_review` picks a free port or uses `portless` instead of `kill-port 4600`). Built once the original scripts are in the repo, so behaviour matches.
 - [ ] `adr-review` shared skill.

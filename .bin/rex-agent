@@ -7,6 +7,8 @@
 #                               listener (hunk-listen), else the only agent
 #   rex-agent send BLOCK FILE   paste FILE into BLOCK's prompt and submit it
 #   rex-agent draft BLOCK       print what is typed in BLOCK's prompt
+#   rex-agent wait BLOCK [SECS] wait until BLOCK's agent has answered (after
+#                               the last message sent to it), print the answer
 #
 # send waits while the agent's prompt holds a draft (up to $HUNK_DRAFT_WAIT
 # seconds, default 600), so notes are not mixed into what you are typing.
@@ -48,5 +50,6 @@ case "${1:-}" in
     log "send to ${2: -6}"
     if cli cmd=send block="$2" file="$3" wait="${HUNK_DRAFT_WAIT:-600}" >/dev/null; then log "sent"; else log "failed"; exit 1; fi
     ;;
-  *) die "usage: rex-agent is-agent BLOCK | target | send BLOCK FILE | draft BLOCK" ;;
+  wait) [ $# -ge 2 ] || die "usage: rex-agent wait BLOCK [TIMEOUT_SECONDS]"; cli cmd=wait block="$2" timeout="${3:-3600}" ;;
+  *) die "usage: rex-agent is-agent BLOCK | target | send BLOCK FILE | draft BLOCK | wait BLOCK [SECS]" ;;
 esac
