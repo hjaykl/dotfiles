@@ -1,0 +1,24 @@
+
+[0m[38;2;215;119;87m ▐[0m[38;2;215;119;87m[48;2;0;0;0m▛███▛█[3C[0m[1mClaude Code[1C[0m[38;2;153;153;153mv2.1.346[0m
+[0m[38;2;215;119;87m▝▜[0m[38;2;215;119;87m[48;2;0;0;0m█████[0m[38;2;215;119;87m█▀[2C[0m[38;2;153;153;153mOpus 5.5 · Claude Max[0m
+[0m[38;2;215;119;87m ▝▝   ▝▝ [2C[0m[38;2;153;153;153m~/.dotfiles[0m
+
+[0m[2m▎[1C[0m[38;2;153;153;153mUsing Opus 5.5 (from .claude/settings.json) · /model[0m
+
+
+
+
+
+
+
+
+
+
+
+
+[0m[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────[0m
+❯ fix the failing tests in wt-list and then also make sure that the very long
+  line wraps across the prompt box[1Conto[1Ca[1Csecond[1Crow[1Cof[1Cthe[1Cterminal
+[0m[38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────[0m
+
+[2C[0m[38;2;255;193;7m⏵⏵ auto mode on[0m[38;2;153;153;153m (shift+tab to cycle) · install gh for PR status[0m

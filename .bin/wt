@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # wt: git worktrees as Rex sessions (the Herdr "worktree as a space" flow).
 #
-#   wt new BRANCH [--agent [TASK]] [--no-switch]
+#   wt new BRANCH [--agent [TASK] | --claude [TASK] | --pi [TASK]] [--no-switch]
 #       Check out BRANCH in ~/Dev/.worktrees/<repo>/<branch> and open a Rex
 #       session "<repo>/<branch>" on it, then show it in the app. Reuses the
 #       worktree if BRANCH is already checked out somewhere, and the session
 #       if one has that name. A new branch starts from HEAD; a branch that
-#       exists only on origin is checked out tracking it. --agent opens a
-#       "claude" tab in the session, with TASK as its first message.
+#       exists only on origin is checked out tracking it. --agent opens an
+#       agent tab in the session ($REX_DEFAULT_AGENT, else claude), with TASK
+#       as its first message; --claude and --pi choose the agent. The tab is
+#       started by the agent_spawn Rex action (~/.config/rex/agents).
 #   wt open [PATH]
 #       Open (or show) the session for an existing worktree (default: here).
 #   wt rm [PATH] [--force]
@@ -98,12 +100,11 @@ open_session() { # PATH SWITCH AGENT TASK
   else
     echo "wt: session $label (already open)"
   fi
-  if [ "$agent" = 1 ]; then
-    if [ -n "$task" ]; then
-      rex window new -s "$sid" claude -c "$path" --json -- claude "$task" >/dev/null
-    else
-      rex window new -s "$sid" claude -c "$path" --json -- claude >/dev/null
-    fi
+  if [ -n "$agent" ]; then
+    # Through the agents file itself, so it works before `rex config reload`.
+    local spawn=(agent="$agent" cwd="$path" label="$agent")
+    [ -z "$task" ] || spawn+=(prompt="$task")
+    rex do "$HOME/.config/rex/agents/init.lua" --action agent_spawn -s "$sid" "${spawn[@]}" >/dev/null
   fi
   [ "$switch" = 1 ] && show_session "$sid"
   return 0
@@ -116,11 +117,11 @@ cmd_path() {
 }
 
 cmd_new() {
-  local branch="" agent=0 task="" switch=${WT_SWITCH:-1}
+  local branch="" agent="" task="" switch=${WT_SWITCH:-1}
   while [ $# -gt 0 ]; do
     case $1 in
-      --agent)
-        agent=1
+      --agent|--claude|--pi)
+        case $1 in --agent) agent=${REX_DEFAULT_AGENT:-claude} ;; *) agent=${1#--} ;; esac
         if [ $# -gt 1 ] && [ "${2#--}" = "$2" ]; then task=$2; shift; fi ;;
       --no-switch) switch=0 ;;
       -*) die "unknown option $1" ;;
@@ -128,7 +129,7 @@ cmd_new() {
     esac
     shift
   done
-  [ -n "$branch" ] || die "usage: wt new BRANCH [--agent [TASK]] [--no-switch]"
+  [ -n "$branch" ] || die "usage: wt new BRANCH [--agent|--claude|--pi [TASK]] [--no-switch]"
   git check-ref-format --branch "$branch" >/dev/null 2>&1 || die "not a valid branch name: $branch"
 
   local path
@@ -153,7 +154,7 @@ cmd_new() {
 cmd_open() {
   local path=${1:-$(git rev-parse --show-toplevel)}
   path=$(cd "$path" && git rev-parse --show-toplevel)
-  open_session "$path" "${WT_SWITCH:-1}" 0 ""
+  open_session "$path" "${WT_SWITCH:-1}" "" ""
 }
 
 cmd_rm() {
