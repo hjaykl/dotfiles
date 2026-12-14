@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# agent-trust [--dry-run] [DIR...]
+#
+# Trust folders for coding agents, so a new Claude Code or pi in them (or in
+# any folder inside them) starts without a trust dialog. With no DIR, applies
+# the list in ~/.config/agents/trusted-roots.
+#   Claude Code: ~/.claude.json projects[DIR].hasTrustDialogAccepted = true
+#   pi:          ~/.pi/agent/trust.json [DIR] = true
+# Both look up the closest trusted parent folder. Safe to re-run.
+set -euo pipefail
+
+dry=0
+[ "${1:-}" = "--dry-run" ] && { dry=1; shift; }
+list="${XDG_CONFIG_HOME:-$HOME/.config}/agents/trusted-roots"
+
+dirs=()
+if [ $# -gt 0 ]; then
+  dirs=("$@")
+elif [ -f "$list" ]; then
+  while IFS= read -r line; do
+    line="${line%%#*}"; line="$(printf '%s' "$line" | sed 's/[[:space:]]*$//')"
+    [ -n "$line" ] && dirs+=("${line/#\~/$HOME}")
+  done < "$list"
+fi
+[ ${#dirs[@]} -gt 0 ] || { echo "agent-trust: no folders given and none in $list" >&2; exit 1; }
+
+roots=()
+for d in "${dirs[@]}"; do
+  if [ ! -d "$d" ]; then echo "agent-trust: skip $d (no such folder)" >&2; continue; fi
+  real="$(cd "$d" && pwd -P)"
+  case "$real" in
+    "$(cd "$HOME" && pwd -P)"|/) echo "agent-trust: skip $real (home and / can't be trusted)" >&2; continue ;;
+  esac
+  roots+=("$real")
+done
+[ ${#roots[@]} -gt 0 ] || exit 0
+json="$(printf '%s\n' "${roots[@]}" | jq -R . | jq -s .)"
+
+# Rewrite in place (cat >), so the file keeps its permissions and links.
+update() { # file jq-filter
+  local file="$1" filter="$2" tmp
+  [ -f "$file" ] || echo '{}' > "$file"
+  tmp="$(mktemp)"
+  jq --argjson roots "$json" "$filter" "$file" > "$tmp"
+  if cmp -s "$tmp" "$file"; then echo "  $file: already trusted"
+  elif [ $dry = 1 ]; then echo "  $file: would trust"; diff <(jq -S . "$file") <(jq -S . "$tmp") | grep '^[<>]' | head -20 || true
+  else cat "$tmp" > "$file"; echo "  $file: updated"; fi
+  rm -f "$tmp"
+}
+
+printf 'Trusting for coding agents:\n'; printf '  %s\n' "${roots[@]}"
+if [ -f "$HOME/.claude.json" ] || command -v claude >/dev/null 2>&1; then
+  update "$HOME/.claude.json" 'reduce $roots[] as $r (.; .projects[$r].hasTrustDialogAccepted = true)'
+fi
+if [ -d "$HOME/.pi/agent" ]; then
+  update "$HOME/.pi/agent/trust.json" 'reduce $roots[] as $r (.; .[$r] = true)'
+fi
