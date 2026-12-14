@@ -131,6 +131,21 @@ An agent whose job is the projects' upkeep. Jacob: "perhaps this is an agent job
 - **Its limits (agreed by Jacob 2026-12-14):** it may write updates and fix bookkeeping (labels, links). Anything that changes the work (moving, reassigning, cancelling, reopening an issue) it only suggests, as a "needs you" row. Progress counts and marks are always counted from the issues, never written by it.
 - It is a profile like any other (`keeper`), so its harness and model are chosen the same way.
 
+## Reviews (decided 2026-12-14)
+
+Jacob: "right now an agent finishes a 'in progress' ticket and messages me in the thread, what should actually happen? ie agent review -> my review -> done". And at work "In Review" means team review: he reviews first, then a teammate.
+
+- **Finishing is said on purpose.** The agent runs `issue ready "what changed"` (the family of `todo`), which moves the issue to In Review. A turn that ends without it is only a turn: In Progress, `● you` if it asked something.
+- **One In Review column, three stages** (label `review=agent|you|team`), the card's mark saying who has it. No extra columns (little at once):
+  - `agent` (mark: the reviewer's spinner): a different agent (a `reviewer` profile: another model or harness) reviews with a fresh context, the issue, the diff and the tests; findings only, it never edits. Findings go to the worker automatically and the issue returns to In Progress; after 2 rounds without agreement it comes to Jacob (Jacob: "sounds like a good place to start").
+  - `you` (mark: `● you`, a Needs-you row): the worker's summary, the reviewer's verdict and the diff's size. `gd` opens the diff in Hunk (his notes go to the worker); `a` approves; writing in the thread asks for changes: back to In Progress, the message to the same agent, its context intact.
+  - `team` (mark: `◇ PR #123`, work only, not in Needs you): after his approval the shipping agent opens the PR (Jacob: yes, the team stage is a GitHub PR) and a teammate reviews it. Merged → Done; changes requested → the comments to the worker, In Progress.
+- **Per project, each stage is on or off** (labels on the project's root, e.g. `review.agent=on`, `review.you=off`, `review.team=pr`). Agent review is on by default; with it off, `R` still asks an agent to review an issue. Jacob's review is on by default and can be off: such a project merges once agent review passes (Jacob: "some projects can be default off and merge things without my review"). With every stage off, ready goes straight to Done.
+- **Kept on the board:** the worker's summary at the handoff, the reviewer's verdict (a short list, labelled as the reviewer's), Jacob's approval or what he asked to change, the PR link. The reviewer's steps show live and are not kept, as a worker's.
+- **Linear sees only the team's meaning:** In Progress, agent review and Jacob's review are Linear's In Progress; `team` is In Review; Done is Done.
+- **Hooks and custom workflows (proposed):** events (an issue ready, a stage passed, approved, done, a PR merged) can trigger external jobs or agent runs, per project. The board's watchers (an agent run when an event matches) are the likely base; a shell command per event for the simple cases.
+- **An always-on runner (needed):** noticing that a turn ended, posting replies, starting the reviewer and running hooks must not depend on the screen being open. A small process (a background Rex tab or launchd on the MacBook, where the agents run) does that work; the screen is only the view.
+
 ## To-dos for Jacob (proposed 2026-12-14)
 
 Jacob: "the agents should also be able to create tasks for me, not all of them will be linear tickets or coding tasks, it may be 'ask so and so for x' or 'set this up manually'".
@@ -186,7 +201,7 @@ A daily log of what is being worked on, what was done and what changed, kept up 
 
 1. **The adapter's details:** which session file belongs to which issue (a label on the task, set when the agent is started), how steps are summarised while it works, and how a long thread is shown (folded older turns?).
 2. **The knowledge base:** proposed as the daily log plus decisions promoted to project threads (see The daily log). Still open: work meetings, and whether agents also keep per-repo notes (files) as they go.
-3. **Agent reviews:** how a review is requested, shown and answered.
+3. **Hooks and the runner:** how hooks are written per project (board watchers, shell commands, or both), and where the always-on runner lives (see Reviews).
 4. What flows to and from Linear, and when.
 5. Agent profiles: confirm the proposal (above).
 6. A tab of its own, a strip beside each session, or both.
