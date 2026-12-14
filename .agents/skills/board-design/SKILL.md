@@ -85,18 +85,28 @@ Backlog · Todo · In Progress · In Review · Done (and Canceled, out of sight)
 | `agent` (or its name) | an agent is working on it, or reviewing it |
 | `● you` | it waits for Jacob: a question, a review, a mention |
 | `1/4` | a parent: how many sub-issues are done |
+| `⊘ DEV-12` (or `⊘ 2`) | blocked: it waits on other issues or a to-do (ranks below `● you` and working) |
 | none | nothing to say |
+
+### Blockers and relations (proposed 2026-12-14)
+
+Jacob: "can we support dependent tickets / blockers - like linear". The board does most of it: a task's `needs` lists the tasks it waits on; while any is unfinished it is `waiting`, and it turns ready by itself when they all complete. `needs` can be replaced later, while the task is unclaimed and unfinished, and the board refuses a cycle.
+
+- **Done finishes the board task** (the prerequisite: a blocker that never completes never unblocks anything). Moving an issue to Done claims and completes its task. The board can't reopen a completed task, so reopening is a follow-up issue linked to the old one, and In Review is the last column an issue can move back out of.
+- **Mapping from Linear:** blocked by / blocks is `needs`; sub-issues are `parent=`; related is a `related=` label of issue numbers; a duplicate is canceled with "duplicate of DEV-x" as the reason. A to-do for Jacob can be a blocker too.
+- **In the screen:** the `⊘` mark (the issue stays in its column, as in Linear); under the thread's header "Blocked by DEV-12 Message field · In Progress" and "Blocks DEV-15", `enter` jumps; `B` opens a picker to add or remove blockers (type to search by number or title); `A` on a blocked issue asks "blocked by DEV-12, start anyway?".
+- **When a blocker finishes**, Home shows one line per issue it freed ("DEV-15 is ready (DEV-12 done)"). A canceled blocker leaves its dependents waiting forever, so it is a Needs-you row ("DEV-15 waits on canceled DEV-12, remove it?"); the keeper watches dependency chains as part of its job.
 
 ## Views (current direction)
 
 - **Home (decided 2026-12-14):** "Needs you" on top (the inbox: one row per thing waiting for Jacob, a question, review, mention, failure or something the keeper flags, oldest first, with how long it has waited; it empties itself), then the active projects, one row each: name, progress (done/total), at most one mark (`● you` beats `⠹ n` working), one summary line (the keeper's latest update) and its age. Projects with nothing open drop out; a key shows all. Its needs-you count is always visible in the header.
-- **A project:** one step in from its row. Its name, one-line description and branch, the keeper's latest update, then the board filtered to the project. One key more opens the project's own thread: planning with an agent ("break this into issues") and the knowledge base live there (not decided).
+- **A project:** one step in from its row. Its name, one-line description and branch, the keeper's latest update, then the board filtered to the project. One key more opens the project's own thread: planning with an agent ("break this into issues") and the project's decisions (`kind=decision`, promoted from the daily log) live there.
 - **Board:** all issues as kanban columns, one key from home. Narrow terminals fall back to one list grouped by column.
 - **Backlog:** a plain list.
 - **Issue and thread:** the issue's few facts, its sub-issues, and its thread (what he wrote and each turn's final reply, with the agent's live steps while it works) and the message field. Reached in **one** step from a card (the old mock took two: too slow). `gt` goes to its agent.
 - **Layout (decided 2026-12-14, Jacob: "go with zoom plus the stacked split"; mockups C and A in `~/Dev/factory-v2/rehearsals/layouts/`):** zoom levels by default: a full-screen board (cards with a peek line), `enter` for the issue's full-screen thread, `esc` back, `[ ]` for the previous or next issue without going back. A key (proposed `s`) switches to the stacked split: the board above, the selected issue's thread below, following the selection; `tab` moves focus between them, and when the thread has it the board folds to one summary line. Below 80 columns both become one pane (the grouped list, `enter` for the thread). Home and a project's view keep their own layout (see above).
 
-Moving around: `Home → a project → an issue → its thread`, `esc` back up; the Board and Backlog are one key from anywhere. Filters, shown in one header row: team, project, repo. No sidebar unless a mockup proves one is needed.
+Moving around: `Home → a project → an issue → its thread`, `esc` back up; the Board and Backlog are one key from anywhere. **Tabs (Jacob, 2026-12-14, DEV-94):** the board view (all issues, or a project's) has tabs, Board and Backlog for now; `[` `]` switch them, and that is the "one key" to the backlog. In a thread `[` `]` stay previous/next issue, walking the tab it was opened from. Filters, shown in one header row: team, project, repo. No sidebar unless a mockup proves one is needed.
 
 ## Agents in the screen
 
@@ -121,6 +131,40 @@ An agent whose job is the projects' upkeep. Jacob: "perhaps this is an agent job
 - **Its limits (agreed by Jacob 2026-12-14):** it may write updates and fix bookkeeping (labels, links). Anything that changes the work (moving, reassigning, cancelling, reopening an issue) it only suggests, as a "needs you" row. Progress counts and marks are always counted from the issues, never written by it.
 - It is a profile like any other (`keeper`), so its harness and model are chosen the same way.
 
+## To-dos for Jacob (proposed 2026-12-14)
+
+Jacob: "the agents should also be able to create tasks for me, not all of them will be linear tickets or coding tasks, it may be 'ask so and so for x' or 'set this up manually'".
+
+- **A to-do is a board task labelled `kind=todo`, `assignee=jacob`** (issues are work for agents). A title, a line of why, and where it came from (an issue, a log entry, a meeting). In the same channels as issues, with `project=` when it belongs to one, so a project shows "2 to-dos for you"; no project is fine. Open or done, no columns, no agents; `due=` is optional. Never synced to Linear.
+- **Who makes them:** an agent working on an issue, directly, when it needs something only Jacob can do; it is tied to its issue (`from=DEV-94`, and the issue's `needs` waits on it), so nothing appears from nowhere. The lead and keepers only suggest them (accepted with `y`), e.g. the lead turning a meeting note into "ask X for Y?". Jacob: `t` in the screen, `todo "…"` from any shell. Agents use the same `todo` command, explained in their briefing, so it works on any harness.
+- **Where they show:** a to-do an agent waits on is in Needs you ("DEV-94 waits on you: ask Sam for the API key"); the rest in a short "Your to-dos" list under it on Home, due first then oldest, at most 5, a key for all.
+- **Done is `x`, with an optional note.** If an issue waited on it, the note goes to its agent ("the key is in 1Password under staging"), and the issue turns ready. Finished to-dos go into the day's log.
+
+## The lead (proposed 2026-12-14)
+
+Jacob keeps asking his agents "what's next?" and "status report?". Half of that is *what is true now* (in progress, waiting on him, blocked, finished overnight): the board knows it, so the screen shows it (Home), with no agent. The other half is *what should I do, and why* (what to pick next, what has stalled, which project drifts, what to drop): that takes judgment across projects, and is the lead's job.
+
+- **One layer above the keepers:** Home (counted) → the lead (judgment across projects) → keepers (one per project) → the agents doing the work. The lead reads the keepers' updates, the daily log and Needs you, not everything raw, so its context stays small.
+- **On the board, not in a conversation:** one lead thread, one key from Home. Each run starts fresh, reads the current state, answers and posts its answer there. No long-lived session that slowly forgets (a long Claude Code conversation compacts and loses the reasons).
+- **Jacob's focus is the one thing it can't work out:** a short note he edits ("board screen this week; lab only if something breaks"). Everything is weighed against it.
+- **Quiet by design:** it speaks when asked, plus one short morning brief. At most 3 suggestions, each with a one-line reason, each opening its issue with `enter`. It must earn each message by saying something Home doesn't already show.
+- **It sees more than the board:** the `agent_status` action's branches, PRs, CI and reviews ("DEV-94 has had a PR waiting since yesterday").
+- **Limits as the keeper's:** bookkeeping on its own; anything that changes the work (starting agents, reprioritising, creating issues) is a suggestion Jacob accepts with one key. Starting agents always goes through the screen, so it can't quietly start five.
+- **Built in steps:** (1) a key (say `L`) runs a one-shot agent over a board snapshot and the focus note, and posts "what's next" to the lead thread; (2) a morning brief on a schedule, its top line on Home; (3) suggestions accepted with `y`; (4) talking it through in the thread.
+
+## The daily log (proposed 2026-12-14)
+
+A daily log of what is being worked on, what was done and what changed, kept up to date by the agents, and fed by Jacob with meeting context and discussion outcomes. It is the knowledge base's stream, and what lets the lead account for things that never reach an issue ("we agreed to drop X", "Sam needs this by Friday").
+
+- **A board channel, `log`** (Jacob: "I guess this can also just be a board channel?"): one place he already lives in, capture is just a post, labels give structure, and the board's watchers can run the keeper and lead on events. Files were the other option (grep, outlive the tools); the export below keeps those benefits.
+- **One thread per day** (`kind=log`, `day=2026-12-14`). Entries are replies labelled `entry=note|meeting|decision|done|summary` and `project=`. His notes, meetings and decisions are his; `done`/changed entries are generated from the day's board events, so agents don't report each step twice. At day end the lead posts the `summary` (what changed, decisions, what's open, suggestions for tomorrow); Home shows its first line.
+- **His words are never rewritten:** agents add entries, never edit his.
+- **Capture in seconds:** `n` in the screen (the message field, or `$EDITOR` for long notes) posts to today's thread; `log "…"` from any shell posts the same way.
+- **From stream to knowledge:** each keeper promotes what lasts from the log to its project's thread as `kind=decision` messages (with their reasons), so a project's decisions are one query away. The lead reads the focus note, the last few days' summaries, recent decisions and Needs you.
+- **A nightly export** of the log to Markdown in a git repo (e.g. `~/Notes/log/2026-12-14.md`), one way and generated: the board has no text search (labels only) and a message holds 10,000 characters, so the export gives `grep` and a copy off the board.
+- **Agents post as themselves:** today the `agent` caller may only post in `work`, so the screen posts agent replies as Jacob with `author=`. The board's agent profiles ("claude via jacob") would make authorship true; it matters more once agents write into his log.
+- **Open:** whether work meetings (his employer's business) may go in the channel, which agents read and the lab server holds, or need a channel of their own that agents don't read.
+
 ## Not part of the screen
 
 - **Board hosting** is separate from the tooling. The screen talks to "a board" through one small adapter; a Linear sync would be another adapter later.
@@ -141,7 +185,7 @@ An agent whose job is the projects' upkeep. Jacob: "perhaps this is an agent job
 ## Open (most important first)
 
 1. **The adapter's details:** which session file belongs to which issue (a label on the task, set when the agent is started), how steps are summarised while it works, and how a long thread is shown (folded older turns?).
-2. **The knowledge base:** per project (or feature), read and updated by agents as they go. Where it lives (files in the repo, or the project thread) and how agents are told to keep it current.
+2. **The knowledge base:** proposed as the daily log plus decisions promoted to project threads (see The daily log). Still open: work meetings, and whether agents also keep per-repo notes (files) as they go.
 3. **Agent reviews:** how a review is requested, shown and answered.
 4. What flows to and from Linear, and when.
 5. Agent profiles: confirm the proposal (above).
