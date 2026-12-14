@@ -9,7 +9,11 @@ local shell = terminal .. ".shell"
 -- reported for that (Program Resume, OSC 7577) when a rule trusts it. Claude
 -- Code's rule is built in; pi's is not yet in this Rex, and pi reports
 -- "pi --session <id>" through ~/.pi/agent/extensions/rex.ts.
-rex.set("resume.trust.pi", { command = { "pi", "--session", rex.match.uuid } })
+-- The Rex app reads this file too, and its Lua may not have rex.match: there
+-- the rule is skipped rather than stopping the rest of the file.
+if rex.match and rex.match.uuid then
+  rex.set("resume.trust.pi", { command = { "pi", "--session", rex.match.uuid } })
+end
 
 local function shell_quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
