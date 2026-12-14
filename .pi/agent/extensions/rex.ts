@@ -2,7 +2,7 @@
  * rex: what Rex needs to know about this pi, told the way Claude Code tells it.
  *
  *   Status (OSC 7501)   working while a prompt runs, then done / error / idle
- *                       (aborted). cmd+j, wt-ui and agent_status read it.
+ *                       (aborted). wt-ui and agent_status read it.
  *   Resume (OSC 7577)   "pi --session <id>", so a Rex server restart brings
  *                       this pane back in this conversation. Rex trusts it
  *                       through the resume.trust.pi rule in ~/.config/rex/init.lua.
