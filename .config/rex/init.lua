@@ -257,9 +257,44 @@ end, { 0.10, 0.08 })
 popup("lazygit", "Lazygit", "cmd+g", { "lazygit" }, { 0.05, 0.04 })
 
 -- The board screen (~/Dev/board-screen), over any session. Only a view:
--- its runner (a background tab the screen starts) posts agents' replies, so
--- closing the popup misses nothing and any number of screens can be open.
+-- its runner (a background tab in the session "board", started below) posts
+-- agents' replies, so closing the popup misses nothing and any number of
+-- screens can be open.
 popup("board", "Board", "cmd+j", { "sh", "-c", 'exec "$HOME/Dev/board-screen/bin/board-screen"' }, { 0.04, 0.03 })
+
+-- The board's runner (~/Dev/board-screen): it posts agents' replies, runs
+-- reviews and lands approvals, so it must be up whenever Rex is, screen open
+-- or not. Each time the server loads this file (when it starts, and on
+-- `rex config reload`) it runs `issue runner start --wait`, which waits for
+-- the server to answer and starts the runner in a background tab of the
+-- session "board" unless one already runs (its lock decides). A runner whose
+-- tab is closed starts its own replacement; the screen starts one too if it
+-- finds none. Detached, so it outlives the load; what it says goes to
+-- ~/.local/state/board-screen/start.log.
+do
+  local home = os.getenv("HOME") or ""
+  local issue = home .. "/Dev/board-screen/bin/issue"
+  local found = io.open(issue)
+  if found and rex.exec and rex.exec.start then
+    found:close()
+    local rex_dir = home .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+    -- A start that fails is no reason to stop loading the rest of this file.
+    pcall(rex.exec.start, {
+      "/bin/sh", "-c",
+      'log="${XDG_STATE_HOME:-$HOME/.local/state}/board-screen"; mkdir -p "$log"; '
+        .. 'exec "$0" runner start --wait >>"$log/start.log" 2>&1',
+      issue,
+    }, {
+      detach = true,
+      env = {
+        PATH = rex_dir .. ":" .. home .. "/.bin:" .. home .. "/.local/bin:/opt/homebrew/bin:/usr/bin:/bin",
+        REX_SESSION = false,
+        REX_BLOCK = false,
+        REX_CLIENT = false,
+      },
+    })
+  end
+end
 
 local function window_of(block_id)
   local list = rex.session.list_blocks{}

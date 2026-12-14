@@ -151,7 +151,7 @@ Jacob: "right now an agent finishes a 'in progress' ticket and messages me in th
 - **Kept on the board:** the worker's summary at the handoff, the reviewer's verdict (a short list, labelled as the reviewer's), Jacob's approval or what he asked to change, the PR link. The reviewer's steps show live and are not kept, as a worker's.
 - **Linear sees only the team's meaning:** In Progress, agent review and Jacob's review are Linear's In Progress; `team` is In Review; Done is Done.
 - **Hooks and custom workflows (proposed):** events (an issue ready, a stage passed, approved, done, a PR merged) can trigger external jobs or agent runs, per project. The board's watchers (an agent run when an event matches) are the likely base; a shell command per event for the simple cases.
-- **An always-on runner (needed):** noticing that a turn ended, posting replies, starting the reviewer and running hooks must not depend on the screen being open. A small process (a background Rex tab or launchd on the MacBook, where the agents run) does that work; the screen is only the view.
+- **The runner always runs (decided, DEV-620):** noticing that a turn ended, posting replies, starting the reviewer, landing approvals and running hooks must not depend on the screen being open, so the runner is up whenever Rex is. It is a background tab `runner` in a Rex session of its own, `board`. Rex's config (`init.lua`) starts it each time the server loads it (`issue runner start --wait`, detached); a runner whose tab is closed starts its replacement; the screen starts one if it finds none. The lock decides which runs. Not launchd: without Rex no agent, reviewer or screen runs, and a hidden runner would only hold the lock and keep the visible one from starting. The screen's top line says `◌ runner down` (or starting, failing) on any view; Home's header says `runner up 2h` while it runs.
 
 ## To-dos for Jacob (proposed 2026-12-14)
 
@@ -208,7 +208,7 @@ A daily log of what is being worked on, what was done and what changed, kept up 
 
 1. **The adapter's details:** which session file belongs to which issue (a label on the task, set when the agent is started), how steps are summarised while it works, and how a long thread is shown (folded older turns?).
 2. **The knowledge base:** proposed as the daily log plus decisions promoted to project threads (see The daily log). Still open: work meetings, and whether agents also keep per-repo notes (files) as they go.
-3. **Hooks and the runner:** how hooks are written per project (board watchers, shell commands, or both), and where the always-on runner lives (see Reviews).
+3. **Hooks:** how hooks are written per project (board watchers, shell commands, or both). Where the runner lives is decided (see Reviews).
 4. What flows to and from Linear, and when.
 5. Agent profiles: confirm the proposal (above).
 6. A tab of its own, a strip beside each session, or both.
