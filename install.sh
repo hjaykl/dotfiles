@@ -134,7 +134,7 @@ if ! command -v pi >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/pi" ]; then
 fi
 mkdir -p "$HOME/.pi/agent/extensions"
 # hunk-listen.ts: /hunk-listen makes that pi receive Hunk review notes.
-# rex.ts: tells Rex this pi's status (cmd+j, wt-ui), how to resume it after a
+# rex.ts: tells Rex this pi's status (wt-ui, agent_status), how to resume it after a
 # Rex restart, and whether its prompt holds a draft (Hunk notes wait for it).
 # web-search-kagi.ts: the web_search tool (Kagi; KAGI_API_KEY from ~/.env or
 # ~/.pi/agent/.env), with its helpers in lib/.

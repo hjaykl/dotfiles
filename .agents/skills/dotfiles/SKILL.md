@@ -14,7 +14,7 @@ You may be working in some other project when this comes up. Make the change in 
 | Repo path | Program / purpose | Notes |
 |---|---|---|
 | `.agents/AGENTS.md` | Global instructions for **every** coding agent | `~/.claude/CLAUDE.md` and `~/.pi/agent/AGENTS.md` link here. |
-| `.agents/skills/<name>/` | Skills for every agent (`lead`, `teammate`, `dotfiles`, `hunk-review`, …) | Pi reads `~/.agents/skills`; `install.sh` links each into `~/.claude/skills`. |
+| `.agents/skills/<name>/` | Skills for every agent (`lead`, `teammate`, `dotfiles`, `board-design`, `hunk-review`, …) | Pi reads `~/.agents/skills`; `install.sh` links each into `~/.claude/skills`. Third-party skills (`tui-design`, `opentui`) are copied in unchanged, with a `SOURCE.md` (origin, version, how to update) and their `LICENSE`: don't edit them, update them from the source. |
 | `.claude/` | Claude Code's live folder (`~/.claude` **is** this folder) | Only `CLAUDE.md` (a link) and `skills/` are tracked. `settings.json`, sessions, history etc. are machine-local app state, gitignored: never commit them. Claude-only skills live in `.claude/skills/`. |
 | `.pi/agent/` | Pi's live folder (`~/.pi` **is** `.pi`) | Tracked: `extensions/` (incl. `rex.ts`), `skills/` (pi-only), `AGENTS.md` (link). `.env`, `auth.json`, `sessions/`, `*.json` are gitignored. |
 | `.config/rex/init.lua` | Rex (terminal) keys, popups, actions | Loads `board/board.lua` and `agents/init.lua` (agent tools; tests in `agents/test/`). |
