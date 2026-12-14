@@ -5,5 +5,9 @@
   "dependencies": {
     "@hono/node-server": "2.1.11",
     "@vercel/board": "0.54.0"
+  },
+  "overrides": {
+    "zod": "^4.6.6",
+    "cross-spawn": "^7.1.1"
   }
 }
