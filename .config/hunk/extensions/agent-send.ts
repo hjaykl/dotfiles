@@ -148,10 +148,16 @@ export interface Target { address: string; label: string }
 
 // The last target found, for quit (no time to ask then).
 let target: Target | null = null;
+/** The agent $HUNK_AGENT names (a block, set by hunk-open for the board screen's gd), if any. */
+export function namedTarget(env: NodeJS.ProcessEnv = process.env): Target | null {
+  const block = env.HUNK_AGENT?.trim();
+  return block ? { address: block, label: `agent ${block.slice(-6)}` } : null;
+}
+
 async function findTarget(): Promise<Target | { error: string }> {
+  const named = namedTarget();
+  if (named) return (target = named);
   if (!(await findSessionKey())) return { error: "Not in a Rex session: no agent to send to" };
-  const named = process.env.HUNK_AGENT?.trim();
-  if (named) return (target = { address: named, label: `agent ${named.slice(-6)}` });
   const r = await run(REX_AGENT, ["target"], 15_000);
   const block = r.stdout.trim();
   const t = r.code === 0 && block
