@@ -256,10 +256,9 @@ end, { 0.10, 0.08 })
 
 popup("lazygit", "Lazygit", "cmd+g", { "lazygit" }, { 0.05, 0.04 })
 
--- The board screen (~/Dev/board-screen), over any session. Until its runner
--- lands (DEV-176) the screen itself posts agents' replies, so it only does
--- that while open, and it shouldn't run in a tab at the same time: two
--- screens would post each reply twice.
+-- The board screen (~/Dev/board-screen), over any session. Only a view:
+-- its runner (a background tab the screen starts) posts agents' replies, so
+-- closing the popup misses nothing and any number of screens can be open.
 popup("board", "Board", "cmd+j", { "sh", "-c", 'exec "$HOME/Dev/board-screen/bin/board-screen"' }, { 0.04, 0.03 })
 
 local function window_of(block_id)

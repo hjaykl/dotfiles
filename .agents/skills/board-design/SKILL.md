@@ -78,6 +78,13 @@ Rules carried over from note 13:
 
 Backlog · Todo · In Progress · In Review · Done (and Canceled, out of sight). Backlog is out of sight until asked for. Review has reviewers: Jacob, an agent, or both (agent first). An agent-only review goes on without him. Changes requested send an issue back to In Progress. Work repos may add an External Review column, from his approval until the change is in `main` (note 13, a per-repo setting; still to confirm).
 
+**What Backlog and Todo mean, and when work starts (decided 2026-12-14).** Jacob: "things stay in backlog until they are moved by me or another agent - reason being we use backlog items to discuss and refine tickets, moving to todo kicks off the work if there is already an assignee", and "items with blockers can live in todo - when the blockers are resolved, if the item is assigned the work kicks off".
+
+- **Backlog** is for discussing and refining. Nothing in it moves or starts by itself, even when its blockers finish.
+- **Todo** is committed. An issue there with an assignee starts as soon as it has no open `needs` (at once if it has none); without one it waits to be assigned. Blocked issues may sit in Todo, marked `⊘`.
+- **Assigning is not starting.** `A` sets who does it (a profile); the runner starts the agent when the issue is in Todo and unblocked, and moves it to In Progress. Assigning in Backlog is only a plan.
+- The screen says when work starts ("→ Todo: claude starts now", or "⊘ waits for DEV-106"). The brief of an agent that starts after its blockers carries each blocker's final summary and commits. At most a few agents per project run at once (default 3); the rest wait in Todo, oldest first. A canceled blocker starts nothing. Issue: DEV-366.
+
 ### The mark on a card
 
 | Mark | Means |
@@ -94,8 +101,8 @@ Jacob: "can we support dependent tickets / blockers - like linear". The board do
 
 - **Done finishes the board task** (the prerequisite: a blocker that never completes never unblocks anything). Moving an issue to Done claims and completes its task. The board can't reopen a completed task, so reopening is a follow-up issue linked to the old one, and In Review is the last column an issue can move back out of.
 - **Mapping from Linear:** blocked by / blocks is `needs`; sub-issues are `parent=`; related is a `related=` label of issue numbers; a duplicate is canceled with "duplicate of DEV-x" as the reason. A to-do for Jacob can be a blocker too.
-- **In the screen:** the `⊘` mark (the issue stays in its column, as in Linear); under the thread's header "Blocked by DEV-12 Message field · In Progress" and "Blocks DEV-15", `enter` jumps; `B` opens a picker to add or remove blockers (type to search by number or title); `A` on a blocked issue asks "blocked by DEV-12, start anyway?".
-- **When a blocker finishes**, Home shows one line per issue it freed ("DEV-15 is ready (DEV-12 done)"). A canceled blocker leaves its dependents waiting forever, so it is a Needs-you row ("DEV-15 waits on canceled DEV-12, remove it?"); the keeper watches dependency chains as part of its job.
+- **In the screen:** the `⊘` mark (the issue stays in its column, as in Linear); under the thread's header "Blocked by DEV-12 Message field · In Progress" and "Blocks DEV-15", `enter` jumps; `B` opens a picker to add or remove blockers (type to search by number or title); `A` on a blocked issue assigns it, and it starts when its blockers finish (if it's in Todo).
+- **When a blocker finishes**, Home shows one line per issue it freed ("DEV-15 is ready (DEV-12 done)", or "DEV-15 started" when it was assigned in Todo); nothing moves out of Backlog by itself. A canceled blocker leaves its dependents waiting forever, so it is a Needs-you row ("DEV-15 waits on canceled DEV-12, remove it?"); the keeper watches dependency chains as part of its job.
 
 ## Views (current direction)
 
@@ -110,7 +117,7 @@ Moving around: `Home → a project → an issue → its thread`, `esc` back up; 
 
 ## Agents in the screen
 
-- Assigning an issue to an agent starts it in a Rex tab (through the `lead` tooling: `agent_spawn`, `agent_send`, `rex-agent wait`, Rex's per-pane status).
+- An agent runs in a Rex tab (through the `lead` tooling: `agent_spawn`, `agent_send`, Rex's per-pane status), started by the runner once its issue is assigned, in Todo and unblocked (see Columns).
 - Agent status comes from Rex: working / done / blocked / error, how long, which tab. The thread shows a live "claude is working… 42s" line from it. `gt` jumps to the agent's tab (in any session); nothing is moved.
 - The board must stay right even when an agent forgets to update it: the tooling records transitions it can see (assigned, working, finished with its final answer, blocked).
 
