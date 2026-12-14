@@ -162,7 +162,7 @@ function M.agents(session_id, opts)
             window_id = b.window_id, tab = tabs[b.window_id] or "",
             block_id = b.block_id, agent = agent,
             cwd = fg and fg.cwd or nil,
-            state = st and st.state or nil, msg = st and st.msg or nil,
+            state = st and st.state or nil, msg = st and st.msg or nil, since = st and st.updated_at or nil,
             resume = opts.resume and M.resume(sid, b.block_id) or nil,
             _order = (order[b.window_id] or 999),
           }
@@ -518,6 +518,26 @@ local SPLITS = {
   below = { "vertical", "after" }, above = { "vertical", "before" },
 }
 
+-- Folders under ~/.config/agents/trusted-roots are trusted, but Claude Code
+-- asks again for each git repo (or worktree) inside a trusted folder: a parent
+-- covers only plain subfolders. So before an agent starts in one, record the
+-- folder itself with agent-trust, and the agent never stops at the dialog.
+-- Folders outside the roots still ask.
+function M.trust_if_rooted(cwd)
+  if not cwd or cwd == "" then return end
+  local home = os.getenv("HOME")
+  local list = (os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")) .. "/agents/trusted-roots"
+  local text = M.read_file(list)
+  if not text then return end
+  for line in text:gmatch("[^\n]+") do
+    local root = line:gsub("#.*", ""):gsub("%s+$", ""):gsub("^~", home)
+    if root ~= "" and (cwd == root or cwd:sub(1, #root + 1) == root .. "/") then
+      rex.exec({ home .. "/.bin/agent-trust", cwd }, { timeout = 10 })
+      return
+    end
+  end
+end
+
 -- Start an agent in a new tab, or beside `o.anchor` (a block) when `o.split`
 -- is right/left/below/above, or as the first tab of a new session labelled
 -- `o.new_session`. It runs in your login shell (so PATH, nvm and the rest
@@ -527,6 +547,7 @@ function M.spawn(session_id, o)
   local agent = o.agent
   if agent == nil or agent == "auto" then agent = os.getenv("REX_DEFAULT_AGENT") or "claude" end
   local command = M.spawn_command(agent, o)
+  M.trust_if_rooted(o.cwd)
   local layout = rex.layout.block{
     flavor = TERMINAL .. ".shell",
     label = o.label,

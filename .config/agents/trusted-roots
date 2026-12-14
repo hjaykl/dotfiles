@@ -1,7 +1,9 @@
 # Folders whose repos coding agents trust without asking: Claude Code's
 # "Do you trust this folder?" and pi's "Trust project folder?" are answered
-# yes for these and everything inside them (a trusted parent covers its
-# subfolders, worktrees included). Applied by ~/.bin/agent-trust, which
+# yes for these and everything inside them. A trusted parent covers plain
+# subfolders, but Claude Code asks again for each git repo or worktree inside
+# one, so agent_spawn trusts such a folder itself before starting an agent
+# there (lib.lua, trust_if_rooted). Applied by ~/.bin/agent-trust, which
 # install.sh runs. One folder per line; ~ is your home. Not $HOME itself:
 # Claude Code never records trust for the home folder.
 #

@@ -9,16 +9,40 @@ Jacob runs several coding agents at once (Claude Code and pi, each in a Rex tab)
 
 **State (2026-12-14):** design stage. Nothing real is built. We are settling the information flow and the UI with throwaway mockups first; code comes after.
 
-History, for background only (don't treat as current; this brief supersedes where they differ):
-- `~/Dev/factory-v2/notes/13-the-screen-in-rex.md`: the previous round's design and every change Jacob asked for. Most of the rules below come from it.
-- `~/Dev/factory-v2/rehearsals/screen-mock/`: that round's mock (OpenTUI + React on Bun, made-up data). `npm run frames -- 134x30 <keys>` draws it as text. Good for ideas; the final UI was too cluttered.
-- `~/Dev/factory-v2/notes/10-the-ink-trial.md`, `11-the-second-prototype.md`, `14-the-git-side.md`: Ink trial, a binned earlier screen, the git rehearsal.
+## The shape (decided 2026-12-14)
+
+**The TUI is the one place Jacob messages agents, whatever harness runs them.** Same interface for Claude Code, pi, or whatever comes next; the web app later works the same way. Agents run their full interactive TUI in their own Rex tabs, behind the board.
+
+| Part | Its job |
+|---|---|
+| **The TUI** | The board, the inbox, each issue's thread, and the field to message the issue's agent. Actions by key: assign, move, approve, filter, `gt` to the agent's tab |
+| **Agent adapters** | Talk to "an agent" the same way for every harness: send a message (today the `lead` tooling's `agent_send` into the agent's pane), read its status (Rex), read its completed messages and steps (its session file: Claude Code's transcript jsonl, pi's session file) |
+| **The agent's tab** | A fallback: permission prompts, a closer look. Anything typed there still reaches the thread (the adapter reads the session file, whoever typed) |
+| **`$EDITOR`** | Long text: ctrl+g from the message field, a new issue's description |
+
+### While an agent works, and what is kept (Jacob, 2026-12-14)
+
+- **While it works, show its steps live:** the working line ("claude is working… 42s") and each step as it completes (a tool call, an edit, a test run), under the conversation. Step by step is enough: no word-by-word streaming.
+- **Only the final reply is kept in the conversation history.** When the turn ends, the steps disappear from the thread and the agent's final reply is posted to the board. The steps stay reachable through a link to the full transcript.
+- So the board thread holds: what Jacob wrote (from the TUI, or typed in the agent's tab, marked so), and each turn's final reply, including questions to him (which also put the issue in the inbox).
+- Never post twice: what the TUI sends is posted when sent and skipped when read back from the session file.
+
+Why not word-by-word: an interactive Claude Code writes a message to its session file only when it is complete (tested 2026-12-14: a 900-word reply appeared all at once at the end), and its streaming events exist only with `claude -p`. Headless adapters (`claude -p --output-format stream-json`, `pi --mode rpc`) would stream and could show permission prompts in the TUI; not needed now.
+
+### The message field
+
+It is the main input again, so it must be good: multi-line (shift+enter, ctrl+j), paste, history, `@` mentions, `/` commands, ctrl+g to `$EDITOR`, a brighter field with a bar at its left (no `-- INSERT --`). OpenTUI's text area is the base.
+
+### Dropped, and why (2026-12-14)
+
+- **Agents as the only place to talk** (the TUI read-only, conversations mirrored from the agents' tabs). Clean, but every harness looks different and the web app couldn't message agents. Jacob: "should we have the tui be the only place we message agents, that way it's the same interface no matter what we use on the 'backend'".
+- **Borrowing agent panes into the board tab with Rex's own layout** (`~/Dev/factory-v2/rehearsals/pane-borrow/`). It worked (a swap in about 80 ms, no flicker once the agent kept its size), but needed hidden rules: every agent tab reshaped to the board tab's layout, a placeholder pane travelling between tabs, focus management, and same-session-only moves. Jacob: "it might be overcomplicating juggling this many panes, maybe all in one TUI was actually better".
 
 ## Who it is for: Jacob's rules
 
 1. **Little at once.** He has ADHD and dislikes dense screens. Simple first, detail one step in. **A card shows a title, an ID and at most one mark.** Everything else is one key further in. (This overrides the opentui skill's "information-dense" default.)
 2. **Overview and conversation, and quick switching between them.** He likes kanban for the overview and finds an issue's conversation thread very useful. Moving between "see everything" and "dig into one issue and its thread" must be instant, and back again without losing his place.
-3. **Text input is first class.** Writing must feel as good as Claude Code: multi-line (shift+enter, ctrl+j), paste, history, `@` mentions, `/` commands, opening `$EDITOR` for long text. No `-- INSERT --` labels: a field being written in looks brighter, with a bar at its left.
+3. **Text input is first class.** The TUI's message field is where he talks to agents, so it must feel good (see The message field).
 4. **Show when an agent is working on a reply**, live, as Claude Code does (a working line with elapsed time), and when it is waiting for him.
 5. **Vim keys throughout.** `j/k`, `h/l`, `gg/G`, `/` search, `v` visual select for bulk actions, `space` to tick one, folds (`zo/zc/za/zR/zM`) for sub-issues, `gx` opens a link. `?` shows the keys.
 6. **Selected items get a tinted background**, not a tick.
@@ -65,18 +89,37 @@ Backlog · Todo · In Progress · In Review · Done (and Canceled, out of sight)
 
 ## Views (current direction)
 
-- **Board:** kanban columns, the home view. Narrow terminals fall back to one list grouped by column.
-- **Inbox:** one row per thing waiting for Jacob (question, review, mention, failure), oldest first, with how long it has waited. Empties itself. Its count is always visible.
+- **Home (decided 2026-12-14):** "Needs you" on top (the inbox: one row per thing waiting for Jacob, a question, review, mention, failure or something the keeper flags, oldest first, with how long it has waited; it empties itself), then the active projects, one row each: name, progress (done/total), at most one mark (`● you` beats `⠹ n` working), one summary line (the keeper's latest update) and its age. Projects with nothing open drop out; a key shows all. Its needs-you count is always visible in the header.
+- **A project:** one step in from its row. Its name, one-line description and branch, the keeper's latest update, then the board filtered to the project. One key more opens the project's own thread: planning with an agent ("break this into issues") and the knowledge base live there (not decided).
+- **Board:** all issues as kanban columns, one key from home. Narrow terminals fall back to one list grouped by column.
 - **Backlog:** a plain list.
-- **Issue and thread:** the issue's few facts, its sub-issues, and its thread with the input field. Reached in **one** step from a card (the old mock took two: too slow).
+- **Issue and thread:** the issue's few facts, its sub-issues, and its thread (what he wrote and each turn's final reply, with the agent's live steps while it works) and the message field. Reached in **one** step from a card (the old mock took two: too slow). `gt` goes to its agent.
+- **Layout (decided 2026-12-14, Jacob: "go with zoom plus the stacked split"; mockups C and A in `~/Dev/factory-v2/rehearsals/layouts/`):** zoom levels by default: a full-screen board (cards with a peek line), `enter` for the issue's full-screen thread, `esc` back, `[ ]` for the previous or next issue without going back. A key (proposed `s`) switches to the stacked split: the board above, the selected issue's thread below, following the selection; `tab` moves focus between them, and when the thread has it the board folds to one summary line. Below 80 columns both become one pane (the grouped list, `enter` for the thread). Home and a project's view keep their own layout (see above).
 
-Filters, shown in one header row: team, project, repo. No sidebar unless a mockup proves one is needed.
+Moving around: `Home → a project → an issue → its thread`, `esc` back up; the Board and Backlog are one key from anywhere. Filters, shown in one header row: team, project, repo. No sidebar unless a mockup proves one is needed.
 
 ## Agents in the screen
 
 - Assigning an issue to an agent starts it in a Rex tab (through the `lead` tooling: `agent_spawn`, `agent_send`, `rex-agent wait`, Rex's per-pane status).
-- Agent status comes from Rex: working / done / blocked / error, how long, which tab. A key jumps to the agent's tab.
+- Agent status comes from Rex: working / done / blocked / error, how long, which tab. The thread shows a live "claude is working… 42s" line from it. `gt` jumps to the agent's tab (in any session); nothing is moved.
 - The board must stay right even when an agent forgets to update it: the tooling records transitions it can see (assigned, working, finished with its final answer, blocked).
+
+## Choosing the harness and model (proposed 2026-12-14)
+
+- What an issue is assigned to is a named **agent profile**, in a file Jacob edits: a name for a harness, model and effort (`claude` = Claude Code, opus, high; `claude-fast`; `pi`; `pi-local`; `reviewer` = a different model from the implementer's). Linear treats agents as assignees; so does this.
+- `A` opens a picker of profiles. Each project (or team) has a default, so usually it is just enter; one issue can override it. On the board it is a label (`agent=claude`); Vercel Board's own profiles ("claude via jacob") fit it. The card's mark shows the profile; the thread header shows profile and model.
+- Changing the model mid-issue: `/model` in the message field, passed to the running agent. Changing the harness: reassign; a new agent starts, briefed from the board thread, so the history carries over.
+- Reviews default to the `reviewer` profile, so a second opinion is a different model unless Jacob chooses otherwise.
+- Underneath it is `agent_spawn`'s `agent=`, `model=`, `effort=`.
+
+## The project keeper (decided 2026-12-14)
+
+An agent whose job is the projects' upkeep. Jacob: "perhaps this is an agent job, we invoke it after a ticket completes, or on a schedule to update the project hygiene, write updates, check blockers etc."
+
+- **When it runs:** after an issue in the project completes, and on a schedule (Vercel Board's `vb schedule`, e.g. each morning). Also on demand (`u` in a project).
+- **What it does:** writes the project's update (the summary line on home, posted to the project thread); checks hygiene (issues in progress with no agent, stale issues, missing labels, unanswered questions getting old); checks blockers (`needs` chains, a waiting dependency, a PR stuck in review).
+- **Its limits (agreed by Jacob 2026-12-14):** it may write updates and fix bookkeeping (labels, links). Anything that changes the work (moving, reassigning, cancelling, reopening an issue) it only suggests, as a "needs you" row. Progress counts and marks are always counted from the issues, never written by it.
+- It is a profile like any other (`keeper`), so its harness and model are chosen the same way.
 
 ## Not part of the screen
 
@@ -97,11 +140,11 @@ Filters, shown in one header row: team, project, repo. No sidebar unless a mocku
 
 ## Open (most important first)
 
-1. **What the thread is.** Leaning: the thread is the conversation with the agent (typing in the screen goes to the agent; its replies and a live working line show in the thread; the Rex tab is one key away for the full transcript). Alternative: the thread is a log of summaries and he talks to agents in their tabs. Not decided.
-2. **The layout for switching overview ↔ thread:** split view, lazygit-style panes, or zoom levels. Mockups next.
-3. **The knowledge base:** per project (or feature), read and updated by agents as they go. Where it lives (files in the repo, or the project thread) and how agents are told to keep it current.
-4. **Agent reviews:** how a review is requested, shown and answered.
-5. What flows to and from Linear, and when.
+1. **The adapter's details:** which session file belongs to which issue (a label on the task, set when the agent is started), how steps are summarised while it works, and how a long thread is shown (folded older turns?).
+2. **The knowledge base:** per project (or feature), read and updated by agents as they go. Where it lives (files in the repo, or the project thread) and how agents are told to keep it current.
+3. **Agent reviews:** how a review is requested, shown and answered.
+4. What flows to and from Linear, and when.
+5. Agent profiles: confirm the proposal (above).
 6. A tab of its own, a strip beside each session, or both.
 
 ## How we work on it
