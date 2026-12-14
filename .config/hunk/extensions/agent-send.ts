@@ -1,9 +1,10 @@
 // Send your Hunk review notes to a coding agent (Claude Code, pi, ...) in
 // this Rex session, by pasting them into its prompt with ~/.bin/rex-agent.
 //
-// Which agent: the session's listener (set by ~/.bin/hunk-listen, the
-// agents' /hunk-listen or cmd+shift+h); with none, the only agent in the
-// session. Two or more and no listener: an error saying to pick one.
+// Which agent: $HUNK_AGENT (a block, set by hunk-open for the board screen's
+// gd), else the session's listener (set by ~/.bin/hunk-listen, the agents'
+// /hunk-listen or cmd+shift+h); with none, the only agent in the session.
+// Two or more and no listener: an error saying to pick one.
 //
 //   p      send notes not sent yet, or edited since (also in the Extensions menu)
 //   quit   anything still unsent goes automatically
@@ -149,6 +150,8 @@ export interface Target { address: string; label: string }
 let target: Target | null = null;
 async function findTarget(): Promise<Target | { error: string }> {
   if (!(await findSessionKey())) return { error: "Not in a Rex session: no agent to send to" };
+  const named = process.env.HUNK_AGENT?.trim();
+  if (named) return (target = { address: named, label: `agent ${named.slice(-6)}` });
   const r = await run(REX_AGENT, ["target"], 15_000);
   const block = r.stdout.trim();
   const t = r.code === 0 && block
