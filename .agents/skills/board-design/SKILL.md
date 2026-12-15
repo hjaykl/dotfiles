@@ -52,7 +52,7 @@ It is the main input again, so it must be good: multi-line (shift+enter, ctrl+j)
 
 ## Who it is for: Jacob's rules
 
-1. **Little at once.** He has ADHD and dislikes dense screens. Simple first, detail one step in. **A card shows a title, an ID and at most one mark.** Everything else is one key further in. Two exceptions add to that mark, and only these (see Card marks): the reviewer's verdict and the dim `✓ you`, so a card can read `◌ to merge ✓ claude ✓ you`. Don't "fix" such a card to one mark. (This overrides the opentui skill's "information-dense" default.)
+1. **Little at once.** He has ADHD and dislikes dense screens. Simple first, detail one step in. **A card shows a title, an ID and at most one mark.** Everything else is one key further in. One exception, and only this one (see Card marks): the dim `✓ you` after the mark while his approval stands through a fix (`◌ to merge ✓ you`). Don't "fix" such a card to one mark, and don't add others: the reviewer's verdict is no longer a second mark (DEV-10158). (This overrides the opentui skill's "information-dense" default.)
 2. **Overview and conversation, and quick switching between them.** He likes kanban for the overview and finds an issue's conversation thread very useful. Moving between "see everything" and "dig into one issue and its thread" must be instant, and back again without losing his place.
 3. **Text input is first class.** The TUI's message field is where he talks to agents, so it must feel good (see The message field).
 4. **Show when an agent is working on a reply**, live, as Claude Code does (a working line with elapsed time), and when it is waiting for him.
@@ -105,8 +105,8 @@ Backlog · Todo · In Progress · In Review · Done (and Canceled, out of sight)
 | `● you` | it waits for Jacob: a question, a review, a mention |
 | `⚠ working 75m`, `⚠ no hand-off`, `⚠ <its prompt>`, `✕ tab gone`, `✕ stopped` | its agent is stuck or stopped, and why (it is a Needs-you row too) |
 | `⠹ merging`, `◌ to merge`, `◇ PR` | an approval is landing; a hand-off waits to land; its pull request has it (`◇ PR #14` once the PR flow numbers it) |
-| `✓ claude`, `✕ claude` (`✕ claude 2/2` past round 1) | In Review: the reviewer's latest verdict and who gave it. With the dim `✓ you`, the only marks that sit beside another: after `● you`, `◇ PR` or `◌ to merge` (`● you ✓ claude`), or alone. The verdict (not `✓ you`) never shows over something live (a question, merging, stuck, a review running), and is gone once the worker hands off again (DEV-608, 2026-12-14) |
-| dim `✓ you` | Jacob's approval stands through the worker's fix (DEV-10841, 2026-12-15): last on the card while it does, In Progress or In Review, and only when it fits whole (`◇ claude ✓ you`, `⠹ reviewing ✓ you`, `◌ to merge ✓ claude ✓ you`). Unlike the verdict it does sit beside live marks; only merging hides it |
+| `✓ claude`, `✕ claude` (`✕ claude 2/2` past round 1) | In Review: the reviewer's latest verdict and who gave it. The card's mark only when it has no other (no `● you`, `◇ PR`, `◌ to merge` or anything live); otherwise it is on the Home row and in the thread (DEV-10158, 2026-12-15). Gone once the worker hands off again (DEV-608, 2026-12-14) |
+| dim `✓ you` | Jacob's approval stands through the worker's fix (DEV-10841, 2026-12-15): last on the card while it does, In Progress or In Review, and only when it fits whole (`◇ claude ✓ you`, `⠹ reviewing ✓ you`, `◌ to merge ✓ you`). The one mark that sits beside another, live ones included; only merging hides it |
 | `1/4` | a parent: how many sub-issues are done |
 | `⊘ DEV-12` (or `⊘ 2`) | blocked: it waits on other issues or a to-do (ranks below `● you` and working) |
 | none | nothing to say |
