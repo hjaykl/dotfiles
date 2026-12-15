@@ -9,6 +9,15 @@
 -- An agent is a terminal pane whose foreground program is one of KNOWN, or
 -- that reports program status (OSC 7501) as one. Claude Code reports status
 -- and resume (OSC 7577) itself; pi does through ~/.pi/agent/extensions/rex.ts.
+--
+-- Used from outside this folder, by name: the board's runner
+-- (~/Dev/board-screen, its rex/*.lua) loads this file from
+-- ~/.config/rex/agents/lib.lua and calls M.agents, M.session_of,
+-- M.last_answer, M.foreground, M.find_session, M.spawn and M.spawn_command
+-- (which it replaces, to resume a conversation); it also runs cli.lua's
+-- cmd=send and cmd=draft, and the agent_spawn action. Renaming or moving any
+-- of these stops the board's agents: change board-screen with it
+-- (docs/architecture.md there lists what it needs).
 
 ---@diagnostic disable: undefined-global
 

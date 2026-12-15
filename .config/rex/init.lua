@@ -271,6 +271,12 @@ popup("board", "Board", "cmd+j", { "sh", "-c", 'exec "$HOME/Dev/board-screen/bin
 -- tab is closed starts its own replacement; the screen starts one too if it
 -- finds none. Detached, so it outlives the load; what it says goes to
 -- ~/.local/state/board-screen/start.log.
+--
+-- Only the starting is done from ~/Dev/board-screen. The runner itself runs
+-- from its own checkout (~/.local/state/board-screen/runner-checkout, pinned
+-- to the last version known good), under a supervisor that restarts it after
+-- a crash, and moves itself to new code after a merge: nothing here needs
+-- reloading for that. `issue runner restart` (gr in the screen) restarts it.
 do
   local home = os.getenv("HOME") or ""
   local issue = home .. "/Dev/board-screen/bin/issue"
