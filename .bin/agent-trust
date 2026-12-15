@@ -36,22 +36,68 @@ done
 [ ${#roots[@]} -gt 0 ] || exit 0
 json="$(printf '%s\n' "${roots[@]}" | jq -R . | jq -s .)"
 
-# Rewrite in place (cat >), so the file keeps its permissions and links.
+# Locking: Claude Code and pi both guard their files with proper-lockfile, an
+# empty folder named <file>.lock made with mkdir (Claude Code: ~/.claude.json.lock,
+# held for milliseconds; pi: trust.json.lock). Taking the same lock keeps this
+# script's read-modify-write from racing theirs and other runs of it. Like
+# proper-lockfile, a lock untouched for 10 s counts as stale (its holder died)
+# and is taken over. The wait is capped so both files fit in agent_spawn's 10 s.
+lock_stale=10 lock_wait=4
+held_lock="" tmp_file=""
+cleanup() { [ -n "$tmp_file" ] && rm -f "$tmp_file"; [ -n "$held_lock" ] && rmdir "$held_lock" 2>/dev/null; true; }
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null; }
+lock() { # lockdir
+  local dir="$1" start=$SECONDS age
+  until mkdir "$dir" 2>/dev/null; do
+    age=$(( $(date +%s) - $(mtime "$dir" || date +%s) ))
+    if [ "$age" -ge "$lock_stale" ]; then
+      echo "agent-trust: taking over stale lock $dir (${age}s old)" >&2
+      rmdir "$dir" 2>/dev/null || rm -rf "$dir"; continue
+    fi
+    if [ $((SECONDS - start)) -ge "$lock_wait" ]; then
+      echo "agent-trust: $dir is held (${age}s old); not changed. Run again, or remove it if nothing is writing." >&2
+      return 1
+    fi
+    sleep 0.05
+  done
+  held_lock="$dir"
+}
+unlock() { rmdir "$held_lock" 2>/dev/null || true; held_lock=""; }
+
+# Under the lock: read, filter with jq to a temp file beside the real file
+# (through any symlink), then mv it over, so a reader sees the old file or the
+# new one and never half of one. Keeps the file's permissions. Leaves the file
+# alone if jq fails or prints nothing. An empty or missing file counts as {}.
 update() { # file jq-filter
-  local file="$1" filter="$2" tmp
-  [ -f "$file" ] || echo '{}' > "$file"
-  tmp="$(mktemp)"
-  jq --argjson roots "$json" "$filter" "$file" > "$tmp"
-  if cmp -s "$tmp" "$file"; then echo "  $file: already trusted"
-  elif [ $dry = 1 ]; then echo "  $file: would trust"; diff <(jq -S . "$file") <(jq -S . "$tmp") | grep '^[<>]' | head -20 || true
-  else cat "$tmp" > "$file"; echo "  $file: updated"; fi
-  rm -f "$tmp"
+  local file="$1" filter="$2" real mode rc=0
+  real="$(readlink -f "$file" 2>/dev/null || echo "$file")"
+  mkdir -p "$(dirname "$real")"
+  if [ $dry = 0 ]; then lock "$real.lock" || return 1; fi
+  tmp_file="$(mktemp "$real.agent-trust.XXXXXX")"
+  if ! { if [ -s "$real" ]; then cat "$real"; else echo '{}'; fi; } \
+       | jq --argjson roots "$json" "$filter" > "$tmp_file" 2>/dev/null \
+     || ! jq -e 'type == "object"' "$tmp_file" >/dev/null 2>&1; then
+    echo "  $file: not valid JSON, or jq failed; left alone" >&2; rc=1
+  elif [ -s "$real" ] && cmp -s "$tmp_file" "$real"; then echo "  $file: already trusted"
+  elif [ $dry = 1 ]; then echo "  $file: would trust"; diff <(jq -S . "$real" 2>/dev/null || echo '{}') <(jq -S . "$tmp_file") | grep '^[<>]' | head -20 || true
+  else
+    mode="$(stat -f %Lp "$real" 2>/dev/null || stat -c %a "$real" 2>/dev/null || echo 600)"
+    chmod "$mode" "$tmp_file" && mv -f "$tmp_file" "$real" && tmp_file="" && echo "  $file: updated" \
+      || { echo "  $file: could not replace it; left alone" >&2; rc=1; }
+  fi
+  [ -n "$tmp_file" ] && rm -f "$tmp_file"; tmp_file=""
+  [ $dry = 0 ] && unlock
+  return $rc
 }
 
 printf 'Trusting for coding agents:\n'; printf '  %s\n' "${roots[@]}"
+status=0
 if [ -f "$HOME/.claude.json" ] || command -v claude >/dev/null 2>&1; then
-  update "$HOME/.claude.json" 'reduce $roots[] as $r (.; .projects[$r].hasTrustDialogAccepted = true)'
+  update "$HOME/.claude.json" 'reduce $roots[] as $r (.; .projects[$r].hasTrustDialogAccepted = true)' || status=1
 fi
 if [ -d "$HOME/.pi/agent" ]; then
-  update "$HOME/.pi/agent/trust.json" 'reduce $roots[] as $r (.; .[$r] = true)'
+  update "$HOME/.pi/agent/trust.json" 'reduce $roots[] as $r (.; .[$r] = true)' || status=1
 fi
+exit $status
