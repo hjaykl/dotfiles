@@ -2,7 +2,11 @@
  * rex: what Rex needs to know about this pi, told the way Claude Code tells it.
  *
  *   Status (OSC 7501)   working while a prompt runs, then done / error / idle
- *                       (aborted). wt-ui and agent_status read it.
+ *                       (aborted). wt-ui and agent_status read it. pi wraps
+ *                       each message it draws in OSC 133 A/B/C marks, and a
+ *                       terminal drops `working` at a 133;A (a new prompt), so
+ *                       while a prompt runs `working` is said again right
+ *                       after any write that carries one.
  *   Resume (OSC 7577)   "pi --session <id>", so a Rex server restart brings
  *                       this pane back in this conversation. Rex trusts it
  *                       through the resume.trust.pi rule in ~/.config/rex/init.lua.
@@ -39,9 +43,12 @@ export default function (pi: ExtensionAPI) {
   let ui = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   let hasDraft = false;
+  let running = false; // between agent_start and agent_end
 
+  // Our own escapes go through the unwrapped write, so they are never scanned.
+  const write = process.stdout.write.bind(process.stdout) as (s: string) => boolean;
   const out = (seq: string) => {
-    if (ui && process.stdout.isTTY) process.stdout.write(seq);
+    if (ui && process.stdout.isTTY) write(seq);
   };
 
   // ---- OSC 7501 program status --------------------------------------------
@@ -127,9 +134,31 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
+  // ---- keep `working` through pi's OSC 133 marks ------------------------------
+  // pi's user and assistant messages start with 133;A, drawn when they first
+  // appear and again on every full redraw (resize, scrolled-off changes), so
+  // events can't say when one lands: watch what pi writes instead.
+  const PROMPT_START = "\x1b]133;A";
+  let wrapped = false;
+  const watchPromptMarks = () => {
+    if (wrapped) return;
+    wrapped = true;
+    const original = process.stdout.write;
+    process.stdout.write = function (this: typeof process.stdout, chunk: any, ...rest: any[]) {
+      const ok = (original as any).call(this, chunk, ...rest);
+      if (running && carriesPromptStart(chunk)) status("working");
+      return ok;
+    } as typeof process.stdout.write;
+  };
+  const carriesPromptStart = (chunk: unknown) =>
+    typeof chunk === "string"
+      ? chunk.includes(PROMPT_START)
+      : chunk instanceof Uint8Array && Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength).includes(PROMPT_START);
+
   pi.on("session_start", async (_event, ctx) => {
     ui = ctx.hasUI;
     if (!ui) return;
+    watchPromptMarks();
     reportResume(ctx);
     hasDraft = true; // drop a flag a crashed pi in this pane left behind
     setDraft(false);
@@ -138,9 +167,13 @@ export default function (pi: ExtensionAPI) {
     timer.unref?.();
   });
 
-  pi.on("agent_start", async () => status("working"));
+  pi.on("agent_start", async () => {
+    running = true;
+    status("working");
+  });
 
   pi.on("agent_end", async (event) => {
+    running = false;
     const last = [...event.messages].reverse().find((m: any) => m.role === "assistant") as any;
     if (last?.stopReason === "error") status("error", last.errorMessage || "Request failed");
     else if (last?.stopReason === "aborted") status("idle");
@@ -148,6 +181,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", async (event) => {
+    running = false;
     for (const w of waits) w.kill();
     waits.clear();
     clearInterval(timer);
