@@ -45,11 +45,18 @@ json="$(printf '%s\n' "${roots[@]}" | jq -R . | jq -s .)"
 # <file>.lock.takeover, itself stale after 5 s), and it re-checks the lock's
 # age under that guard, then removes the stale lock and makes its own in one
 # go; so two runs that both saw the old lock can't both get in, or remove a
-# lock someone has just taken. The lock folder stays empty (proper-lockfile
-# removes stale ones with rmdir); a run knows its own by the folder's inode
-# and removes only that. The wait is capped so both files fit in agent_spawn's
-# 10 s; AGENT_TRUST_WAIT (seconds) changes it, as agent_spawn's retry in the
-# agent's tab does, waiting long enough for a dead holder's lock to go stale.
+# lock someone has just taken. A gap is left: a guard left by a run that died
+# holding it stays until a later run finds a stale lock, so two runs that
+# both judge that old guard stale can both remove it and take over, however
+# long after the crash that is (a review saw a folder lost with 20 runs at
+# once, never with 2 to 10).
+# The lock folder stays empty (proper-lockfile removes stale ones with
+# rmdir), and nothing else is deleted: a stale lock or guard that isn't an
+# empty folder makes the run give up. A run knows its own lock by the
+# folder's inode and removes only that. The wait is capped, takeovers
+# included, so both files fit in agent_spawn's 10 s; AGENT_TRUST_WAIT
+# (seconds) changes it, as agent_spawn's retry in the agent's tab does,
+# waiting long enough for a dead holder's lock to go stale.
 lock_stale=10 guard_stale=5 lock_wait="${AGENT_TRUST_WAIT:-4}"
 held_lock="" held_ino="" tmp_file=""
 cleanup() { [ -n "$tmp_file" ] && rm -f "$tmp_file"; unlock; }
@@ -69,15 +76,20 @@ lock() { # lockdir
         if [ "$a" -ge "$lock_stale" ] && rmdir "$dir" 2>/dev/null && take "$dir"; then
           echo "agent-trust: took over stale lock $dir (${a}s old)" >&2
         fi
-        rmdir "$guard" 2>/dev/null
+        rmdir "$guard" 2>/dev/null || true
         [ -n "$held_lock" ] && break
-        continue
       elif [ "$(age "$guard")" -ge "$guard_stale" ]; then
-        rmdir "$guard" 2>/dev/null; continue
+        rmdir "$guard" 2>/dev/null || true
       fi
     fi
+    # Every failed try comes here, takeovers included: a stale lock or guard
+    # that rmdir can't remove (not empty, or a file) must not spin forever.
     if [ $((SECONDS - start)) -ge "$lock_wait" ]; then
-      echo "agent-trust: $dir is held (${a}s old); not changed. Run again, or remove it if nothing is writing." >&2
+      if [ "$a" -ge "$lock_stale" ]; then
+        echo "agent-trust: $dir is stale (${a}s old) but could not be taken over; not changed. Remove it (and $guard, if there) if nothing is writing." >&2
+      else
+        echo "agent-trust: $dir is held (${a}s old); not changed. Run again, or remove it if nothing is writing." >&2
+      fi
       return 1
     fi
     sleep 0.05

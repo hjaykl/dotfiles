@@ -2,8 +2,9 @@
 # test/agent-trust.sh [ROUNDS]: run .bin/agent-trust on 10 folders at once, in
 # a temporary HOME, and check that every folder ends up trusted in both files.
 # Each round runs once with no lock and once with a stale lock left by a dead
-# holder. Also checks that a held lock is waited on, then given up on, and
-# that AGENT_TRUST_WAIT waits long enough for a just-abandoned lock to go stale.
+# holder. Also checks that a held lock is waited on, then given up on; that
+# AGENT_TRUST_WAIT waits long enough for a just-abandoned lock to go stale;
+# and that a stale lock or guard that rmdir cannot remove is given up on in time.
 set -uo pipefail
 script="$(cd "$(dirname "$0")/.." && pwd)/.bin/agent-trust"
 rounds="${1:-5}" n=10 fails=0
@@ -55,5 +56,25 @@ if [ $rc = 1 ] && [ $rc2 = 0 ] && [ ! -e "$h/.claude.json.lock" ] \
    && [ "$(jq --arg d "$tmp/dirs/d1" '.projects[$d].hasTrustDialogAccepted' "$h/.claude.json")" = true ]; then
   echo "ok   recently dead holder: gave up at 4 s, trusted with AGENT_TRUST_WAIT=12"
 else echo "FAIL recently dead holder: default exit $rc, AGENT_TRUST_WAIT=12 exit $rc2"; fails=$((fails + 1)); fi
+
+# A stale lock or guard that rmdir can't remove is given up on in time, not
+# spun on: exit 1 within the 4 s wait (killed at 10 s), file and lock untouched.
+stuck() { # name setup-command...
+  local name="$1" rc t0=$SECONDS pid; shift
+  h="$tmp/home"; fresh_home "$h"; "$@"; before="$(cat "$h/.claude.json")"
+  HOME="$h" "$script" "$tmp/dirs/d1" >/dev/null 2>&1 & pid=$!
+  while kill -0 $pid 2>/dev/null && [ $((SECONDS - t0)) -lt 10 ]; do sleep 0.2; done
+  if kill -0 $pid 2>/dev/null; then kill $pid; wait $pid 2>/dev/null
+    echo "FAIL $name: still waiting after 10 s"; fails=$((fails + 1)); return; fi
+  wait $pid; rc=$?
+  if [ $rc = 1 ] && [ "$(cat "$h/.claude.json")" = "$before" ] && [ -e "$h/.claude.json.lock" ]; then echo "ok   $name: gave up after $((SECONDS - t0)) s, file and lock untouched"
+  else echo "FAIL $name: exit $rc"; fails=$((fails + 1)); fi
+}
+old_full_lock() { old_lock "$h/.claude.json.lock"; touch -t 202001010000 "$h/.claude.json.lock/x" "$h/.claude.json.lock"; }
+old_file_lock() { touch -t 202001010000 "$h/.claude.json.lock"; }
+old_full_guard() { old_lock "$h/.claude.json.lock"; mkdir "$h/.claude.json.lock.takeover"; touch -t 202001010000 "$h/.claude.json.lock.takeover/x" "$h/.claude.json.lock.takeover"; }
+stuck "stale lock with a file in it" old_full_lock
+stuck "stale lock that is a file" old_file_lock
+stuck "stale guard with a file in it" old_full_guard
 
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
