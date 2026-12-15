@@ -1,13 +1,25 @@
 ---
 name: board-design
-description: Jacob's design brief for his board screen, a TUI (later a web app) where he plans work Linear-style and runs his coding agents through Vercel Board (projects, issues, sub-issues, kanban, threads, agents working). What is decided, what is open, his preferences, and what went wrong in the earlier mock. Read it before designing, mocking up, reviewing or building any part of that screen or its data model, and whenever he talks about "the board", "the board TUI/screen", its kanban, threads, inbox, mockups or Linear sync. Use with the tui-design skill (craft) and the opentui skill (framework); where they disagree with this brief, this brief wins.
+description: Jacob's design brief for his board screen, a TUI (later a web app) where he plans work Linear-style and runs his coding agents through Vercel Board (projects, issues, sub-issues, kanban, threads, agents working). What is built, what is decided or only proposed, what is open, his preferences, and what went wrong in the earlier mock. Read it before designing, mocking up, reviewing or building any part of that screen or its data model, and whenever he talks about "the board", "the board TUI/screen", its kanban, threads, inbox, mockups or Linear sync. Use with the tui-design skill (craft) and the opentui skill (framework); where they disagree with this brief, this brief wins.
 ---
 
 # The board screen: design brief
 
 Jacob runs several coding agents at once (Claude Code and pi, each in a Rex tab). He wants one screen that shows the work, the agents doing it and the conversation around each piece, so he never has to ask an agent "what's in flight?". This brief is the source of truth for that screen. Update it when he decides something, and date the change.
 
-**State (2026-12-14):** design stage. Nothing real is built. We are settling the information flow and the UI with throwaway mockups first; code comes after.
+**State (2026-12-15):** built and in daily use. The screen and its runner are `~/Dev/board-screen` (its `README.md`, `docs/` and the project skill `.agents/skills/board-screen/SKILL.md` say how it works and how to change it). This brief stays the source of truth for what the screen should be; the repo's docs for what it is. Each section below says whether it is **built**, **decided** (agreed, not built yet) or **proposed** (an idea, not agreed).
+
+## What is built, and what isn't (2026-12-15)
+
+| Built | Decided or proposed, not built |
+|---|---|
+| Home (Needs you, then active projects), a project's view, the board with Board and Backlog tabs, the thread, the stacked split, search and the filter row | The project's own thread (planning, decisions), a key to show finished projects, a peek line on cards |
+| The message field: multi-line, history, `@` issues and agents, `/` commands, `ctrl+g` to `$EDITOR` | `v` visual select and `space` for bulk actions, `gx` to open a link |
+| Agents: profiles, `A` assigns, the runner starts them in Todo once unblocked, a worktree and branch per issue, live steps, the turn's final reply kept | A link from a turn to its full transcript; what Jacob types in an agent's tab posted to the thread (only that turn's reply is) |
+| Sub-issues (folds, `C`), blockers (`B`, `⊘`, the relation lines), Done completing the board task, follow-up issues | A parent following its sub-issues' status (DEV-10063); `related=`, duplicates; a Needs-you row for a canceled blocker |
+| Reviews: `issue ready`, agent review with one fix round, Jacob's review (`gd`, `a`, `x`, write to ask), landing by rebase and fast-forward, stages on or off per project, events in the thread | The team stage's pull request (DEV-188): the stage exists and takes the issue, nothing opens the PR |
+| The runner: always up with Rex, restarted after a crash, moving itself to new code after a merge; stuck agents come to Needs you; stopped and Done agents brought back by writing | Hooks beyond a new worktree's setup |
+| Agents reaching the board with `issue thread`, `issue new`, `issue follow-up` | The keeper, the lead, to-dos for Jacob, the daily log, Linear sync, the web app |
 
 ## The shape (decided 2026-12-14)
 
@@ -16,20 +28,20 @@ Jacob runs several coding agents at once (Claude Code and pi, each in a Rex tab)
 | Part | Its job |
 |---|---|
 | **The TUI** | The board, the inbox, each issue's thread, and the field to message the issue's agent. Actions by key: assign, move, approve, filter, `gt` to the agent's tab |
-| **Agent adapters** | Talk to "an agent" the same way for every harness: send a message (today the `lead` tooling's `agent_send` into the agent's pane), read its status (Rex), read its completed messages and steps (its session file: Claude Code's transcript jsonl, pi's session file) |
-| **The agent's tab** | A fallback: permission prompts, a closer look. Anything typed there still reaches the thread (the adapter reads the session file, whoever typed) |
+| **Agent adapters** | Talk to "an agent" the same way for every harness: send a message (pasted into its prompt by the `lead` tooling's `cli.lua send` once nobody is typing there, then checked to have arrived), read its status (Rex), read its completed messages and steps (its session file: Claude Code's transcript jsonl, pi's session file) |
+| **The agent's tab** | A fallback: permission prompts, a closer look. A turn started there still reaches the thread: its final reply is posted. What was typed isn't posted yet (decided, not built) |
 | **`$EDITOR`** | Long text: ctrl+g from the message field, a new issue's description |
 
 ### While an agent works, and what is kept (Jacob, 2026-12-14)
 
 - **While it works, show its steps live:** the working line ("claude is working… 42s") and each step as it completes (a tool call, an edit, a test run), under the conversation. Step by step is enough: no word-by-word streaming.
-- **Only the final reply is kept in the conversation history.** When the turn ends, the steps disappear from the thread and the agent's final reply is posted to the board. The steps stay reachable through a link to the full transcript.
-- So the board thread holds: what Jacob wrote (from the TUI, or typed in the agent's tab, marked so), and each turn's final reply, including questions to him (which also put the issue in the inbox).
-- Never post twice: what the TUI sends is posted when sent and skipped when read back from the session file.
+- **Only the final reply is kept in the conversation history.** When the turn ends, the steps disappear from the thread and the agent's final reply is posted to the board. A link to the full transcript, to reach the steps later, is not built.
+- So the board thread holds: what Jacob wrote in the TUI, and each turn's final reply, including questions to him (which also put the issue in the inbox).
+- Never post twice: a turn lives on the board (a label, from when it starts) and its reply is posted with the turn as its key, so a restarted runner posts what it missed and nothing twice.
 
 Why not word-by-word: an interactive Claude Code writes a message to its session file only when it is complete (tested 2026-12-14: a 900-word reply appeared all at once at the end), and its streaming events exist only with `claude -p`. Headless adapters (`claude -p --output-format stream-json`, `pi --mode rpc`) would stream and could show permission prompts in the TUI; not needed now.
 
-### The message field
+### The message field (built)
 
 It is the main input again, so it must be good: multi-line (shift+enter, ctrl+j), paste, history, `@` mentions, `/` commands, ctrl+g to `$EDITOR`, a brighter field with a bar at its left (no `-- INSERT --`). OpenTUI's text area is the base.
 
@@ -44,7 +56,7 @@ It is the main input again, so it must be good: multi-line (shift+enter, ctrl+j)
 2. **Overview and conversation, and quick switching between them.** He likes kanban for the overview and finds an issue's conversation thread very useful. Moving between "see everything" and "dig into one issue and its thread" must be instant, and back again without losing his place.
 3. **Text input is first class.** The TUI's message field is where he talks to agents, so it must feel good (see The message field).
 4. **Show when an agent is working on a reply**, live, as Claude Code does (a working line with elapsed time), and when it is waiting for him.
-5. **Vim keys throughout.** `j/k`, `h/l`, `gg/G`, `/` search, `v` visual select for bulk actions, `space` to tick one, folds (`zo/zc/za/zR/zM`) for sub-issues, `gx` opens a link. `?` shows the keys.
+5. **Vim keys throughout.** `j/k`, `h/l`, `gg/G`, `/` search, folds (`zo/zc/za/zR/zM`) for sub-issues, `?` shows the keys (all built); `v` visual select for bulk actions, `space` to tick one and `gx` to open a link are not built.
 6. **Selected items get a tinted background**, not a tick.
 7. **Animation is welcome but must mean something.** Two earlier animations were removed because they read as "music playing". No decoration for its own sake.
 8. **Start simple, iterate.** He brainstorms widely; build the smallest version that answers the question at hand.
@@ -70,15 +82,15 @@ Words: **issue** (not ticket), **repo** (where the code is) is separate from **p
 Rules carried over from note 13:
 - **Every level is optional.** An issue needs no project or sub-issues.
 - **The board has its own numbers**; anything may point at a Linear item at any level ("from Linear ENG-482").
-- **Agents get the smallest unit:** a sub-issue, or an issue with none. A parent follows its sub-issues (in progress while any is, in review when all are done or in review, done when all are done).
+- **Agents get the smallest unit:** a sub-issue, or an issue with none. A parent follows its sub-issues (in progress while any is, in review when all are done or in review, done when all are done): decided, not built (DEV-10063); today a parent's status is its own.
 - **On the board a parent is one folded card** whose mark is progress (`1/4`) or `● you`.
-- **Branches:** every issue has its own branch, and an agent's issue its own worktree. An approved issue merges into the branch above it (sub-issue → issue → project branch → `main`, the last step outside the screen) with a merge commit named after the issue. The screen doesn't make pull requests; a separate shipping agent does.
+- **Branches (built, 2026-12-14, DEV-184):** every issue has its own branch (`issue-<n>`), and an agent's issue its own worktree. An approved issue lands on the branch above it: it is rebased onto that branch, the project's tests run, and the branch is fast-forwarded, so history stays linear and there is no merge commit. A sub-issue lands on its parent's branch, any other issue on its repo's `main`, pushed first when the project says `push=true`. A project's own branch is shown but nothing lands on it yet. The screen doesn't make pull requests; a separate shipping agent does (not built).
 
 ### Columns
 
 Backlog · Todo · In Progress · In Review · Done (and Canceled, out of sight). Backlog is out of sight until asked for. Review has reviewers: Jacob, an agent, or both (agent first). An agent-only review goes on without him. Changes requested send an issue back to In Progress. Work repos may add an External Review column, from his approval until the change is in `main` (note 13, a per-repo setting; still to confirm).
 
-**What Backlog and Todo mean, and when work starts (decided 2026-12-14).** Jacob: "things stay in backlog until they are moved by me or another agent - reason being we use backlog items to discuss and refine tickets, moving to todo kicks off the work if there is already an assignee", and "items with blockers can live in todo - when the blockers are resolved, if the item is assigned the work kicks off".
+**What Backlog and Todo mean, and when work starts (decided 2026-12-14, built).** Jacob: "things stay in backlog until they are moved by me or another agent - reason being we use backlog items to discuss and refine tickets, moving to todo kicks off the work if there is already an assignee", and "items with blockers can live in todo - when the blockers are resolved, if the item is assigned the work kicks off".
 
 - **Backlog** is for discussing and refining. Nothing in it moves or starts by itself, even when its blockers finish.
 - **Todo** is committed. An issue there with an assignee starts as soon as it has no open `needs` (at once if it has none); without one it waits to be assigned. Blocked issues may sit in Todo, marked `⊘`.
@@ -89,48 +101,52 @@ Backlog · Todo · In Progress · In Review · Done (and Canceled, out of sight)
 
 | Mark | Means |
 |---|---|
-| `agent` (or its name) | an agent is working on it, or reviewing it |
+| `⠹ claude` (a spinner and its profile), `◇ claude` when its agent is idle | an agent is working on it; `⠹ reviewing` or `◇ reviewer` while the reviewer has it |
 | `● you` | it waits for Jacob: a question, a review, a mention |
+| `⚠ working 75m`, `⚠ no hand-off`, `⚠ <its prompt>`, `✕ tab gone`, `✕ stopped` | its agent is stuck or stopped, and why (it is a Needs-you row too) |
+| `⠹ merging`, `◌ to merge`, `◇ team` | an approval is landing; a hand-off waits to land; the team has it |
 | `✓ claude`, `✕ claude` (`✕ claude 2/2` past round 1) | In Review: the reviewer's latest verdict and who gave it. The one mark that sits beside another: after `● you`, `◇ team` or `◌ to merge` (`● you ✓ claude`), or alone. Never over something live (a question, merging, stuck, a review running), and gone once the worker hands off again (DEV-608, 2026-12-14) |
 | `1/4` | a parent: how many sub-issues are done |
 | `⊘ DEV-12` (or `⊘ 2`) | blocked: it waits on other issues or a to-do (ranks below `● you` and working) |
 | none | nothing to say |
 
-### Blockers and relations (proposed 2026-12-14)
+### Blockers and relations (built 2026-12-14, except where said)
 
 Jacob: "can we support dependent tickets / blockers - like linear". The board does most of it: a task's `needs` lists the tasks it waits on; while any is unfinished it is `waiting`, and it turns ready by itself when they all complete. `needs` can be replaced later, while the task is unclaimed and unfinished, and the board refuses a cycle.
 
 - **Done finishes the board task** (the prerequisite: a blocker that never completes never unblocks anything). Moving an issue to Done claims and completes its task. The board can't reopen a completed task, so reopening is a follow-up issue linked to the old one, and In Review is the last column an issue can move back out of.
-- **Mapping from Linear:** blocked by / blocks is `needs`; sub-issues are `parent=`; related is a `related=` label of issue numbers; a duplicate is canceled with "duplicate of DEV-x" as the reason. A to-do for Jacob can be a blocker too.
+- **Mapping from Linear:** blocked by / blocks is `needs`; sub-issues are `parent=`. Not built: related as a `related=` label of issue numbers; a duplicate canceled with "duplicate of DEV-x" as the reason; a to-do for Jacob as a blocker.
 - **In the screen:** the `⊘` mark (the issue stays in its column, as in Linear); under the thread's header "Blocked by DEV-12 Message field · In Progress" and "Blocks DEV-15", `enter` jumps; `B` opens a picker to add or remove blockers (type to search by number or title); `A` on a blocked issue assigns it, and it starts when its blockers finish (if it's in Todo).
-- **When a blocker finishes**, Home shows one line per issue it freed ("DEV-15 is ready (DEV-12 done)", or "DEV-15 started" when it was assigned in Todo); nothing moves out of Backlog by itself. A canceled blocker leaves its dependents waiting forever, so it is a Needs-you row ("DEV-15 waits on canceled DEV-12, remove it?"); the keeper watches dependency chains as part of its job.
+- **When a blocker finishes**, an assigned issue in Todo starts, and nothing moves out of Backlog by itself (built). A canceled blocker leaves its dependents waiting forever: the status line names it when the issue is moved or assigned (built). Proposed, not built: a Home line per issue a blocker freed ("DEV-15 is ready (DEV-12 done)"), a Needs-you row for a canceled blocker ("DEV-15 waits on canceled DEV-12, remove it?"), and the keeper watching dependency chains.
 
-## Views (current direction)
+## Views (built, except where said)
 
-- **Home (decided 2026-12-14):** "Needs you" on top (the inbox: one row per thing waiting for Jacob, a question, review, mention, failure or something the keeper flags, oldest first, with how long it has waited; it empties itself), then the active projects, one row each: name, progress (done/total), at most one mark (`● you` beats `⠹ n` working), one summary line (the keeper's latest update) and its age. Projects with nothing open drop out; a key shows all. Its needs-you count is always visible in the header.
-- **A project:** one step in from its row. Its name, one-line description and branch, the keeper's latest update, then the board filtered to the project. One key more opens the project's own thread: planning with an agent ("break this into issues") and the project's decisions (`kind=decision`, promoted from the daily log) live there.
+- **Home (decided 2026-12-14):** "Needs you" on top (the inbox: one row per thing waiting for Jacob, a question, a review, a stuck agent or a failure of the runner, oldest first, with how long it has waited; it empties itself), then the active projects, one row each: name, progress (done/total), at most one mark (`● you` beats `⠹ n` working), one summary line (the project thread's latest reply, which will be the keeper's update) and its age. Projects with nothing open drop out; a key to show them all is not built. Its needs-you count is always visible in the header.
+- **A project:** one step in from its row. Its name, one-line description and branch, its latest update, then the board filtered to the project. Not built: one key more opening the project's own thread, for planning with an agent ("break this into issues") and the project's decisions (`kind=decision`, promoted from the daily log).
 - **Board:** all issues as kanban columns, one key from home. Narrow terminals fall back to one list grouped by column.
 - **Backlog:** a plain list.
 - **Issue and thread:** the issue's few facts, its sub-issues, and its thread (what he wrote and each turn's final reply, with the agent's live steps while it works) and the message field. Reached in **one** step from a card (the old mock took two: too slow). `gt` goes to its agent.
-- **Layout (decided 2026-12-14, Jacob: "go with zoom plus the stacked split"; mockups C and A in `~/Dev/factory-v2/rehearsals/layouts/`):** zoom levels by default: a full-screen board (cards with a peek line), `enter` for the issue's full-screen thread, `esc` back, `[ ]` for the previous or next issue without going back. A key (proposed `s`) switches to the stacked split: the board above, the selected issue's thread below, following the selection; `tab` moves focus between them, and when the thread has it the board folds to one summary line. Below 80 columns both become one pane (the grouped list, `enter` for the thread). Home and a project's view keep their own layout (see above).
+- **Layout (decided 2026-12-14, Jacob: "go with zoom plus the stacked split"; mockups C and A in `~/Dev/factory-v2/rehearsals/layouts/`):** zoom levels by default: a full-screen board (a peek line on cards is not built), `enter` for the issue's full-screen thread, `esc` back, `[ ]` for the previous or next issue without going back. `s` switches to the stacked split: the board above, the selected issue's thread below, following the selection; `tab` moves focus between them, and when the thread has it the board folds to one summary line. Below 80 columns both become one pane (the grouped list, `enter` for the thread). Home and a project's view keep their own layout (see above).
 
-Moving around: `Home → a project → an issue → its thread`, `esc` back up; the Board and Backlog are one key from anywhere. **Tabs (Jacob, 2026-12-14, DEV-94):** the board view (all issues, or a project's) has tabs, Board and Backlog for now; `[` `]` switch them, and that is the "one key" to the backlog. In a thread `[` `]` stay previous/next issue, walking the tab it was opened from. Filters, shown in one header row: team, project, repo. No sidebar unless a mockup proves one is needed.
+Moving around: `Home → a project → an issue → its thread`, `esc` back up; the Board and Backlog are one key from anywhere. **Tabs (Jacob, 2026-12-14, DEV-94):** the board view (all issues, or a project's) has tabs, Board and Backlog for now; `[` `]` switch them, and that is the "one key" to the backlog. In a thread `[` `]` stay previous/next issue, walking the tab it was opened from. Filters, shown in one header row: team, project, repo (`f` changes them), with the search (`/`) beside them. No sidebar unless a mockup proves one is needed.
 
-## Agents in the screen
+## Agents in the screen (built)
 
-- An agent runs in a Rex tab (through the `lead` tooling: `agent_spawn`, `agent_send`, Rex's per-pane status), started by the runner once its issue is assigned, in Todo and unblocked (see Columns).
+- An agent runs in a Rex tab (through the `lead` tooling: `agent_spawn`, `cli.lua send`, Rex's per-pane status), started by the runner once its issue is assigned, in Todo and unblocked (see Columns). The tab is named after the issue, in a Rex session named after its project.
 - Agent status comes from Rex: working / done / blocked / error, how long, which tab. The thread shows a live "claude is working… 42s" line from it. `gt` jumps to the agent's tab (in any session); nothing is moved.
-- The board must stay right even when an agent forgets to update it: the tooling records transitions it can see (assigned, working, finished with its final answer, blocked).
+- The board must stay right even when an agent forgets to update it: the runner records the transitions it can see (assigned, working, finished with its final answer, blocked), and brings an agent that stops making progress to Needs you with the reason (a turn running too long, a prompt waiting in its tab, a turn that ended without a hand-off or a question, a tab that is gone).
+- **An agent that isn't running can come back (DEV-96, DEV-828):** the runner keeps its conversation's resume command on the issue, so writing to a stopped agent offers to resurrect it (the same conversation, told what Jacob wrote meanwhile) or re-assign it (a new one, briefed from the thread). Writing in a Done issue's thread brings its agent back with no question; work that needs another landing becomes a follow-up issue, since the board can't reopen a completed task.
+- **Agents reach the board through one command, `issue` (DEV-1280):** `issue ready`, `issue thread`, `issue new` (files an issue in Backlog: agents propose, Jacob commits) and `issue follow-up`. They hold no board secret: the runner does the board's part.
 
-## Choosing the harness and model (proposed 2026-12-14)
+## Choosing the harness and model (built 2026-12-14)
 
-- What an issue is assigned to is a named **agent profile**, in a file Jacob edits: a name for a harness, model and effort (`claude` = Claude Code, opus, high; `claude-fast`; `pi`; `pi-local`; `reviewer` = a different model from the implementer's). Linear treats agents as assignees; so does this.
-- `A` opens a picker of profiles. Each project (or team) has a default, so usually it is just enter; one issue can override it. On the board it is a label (`agent=claude`); Vercel Board's own profiles ("claude via jacob") fit it. The card's mark shows the profile; the thread header shows profile and model.
+- What an issue is assigned to is a named **agent profile**, in a file Jacob edits (the screen's `config.json`): a name for a harness, model and effort (`claude` = Claude Code, opus, high; `claude-fast`; `pi`; `pi-local`; `reviewer` = a different model from the implementer's). Linear treats agents as assignees; so does this.
+- `A` opens a picker of profiles with the default selected, so usually it is just enter. On the board it is a label (`agent=claude`); Vercel Board's own profiles ("claude via jacob") fit it. Not built: a default per project or team (there is one default for all).
 - Changing the model mid-issue: `/model` in the message field, passed to the running agent. Changing the harness: reassign; a new agent starts, briefed from the board thread, so the history carries over.
 - Reviews default to the `reviewer` profile, so a second opinion is a different model unless Jacob chooses otherwise.
 - Underneath it is `agent_spawn`'s `agent=`, `model=`, `effort=`.
 
-## The project keeper (decided 2026-12-14)
+## The project keeper (decided 2026-12-14, not built)
 
 An agent whose job is the projects' upkeep. Jacob: "perhaps this is an agent job, we invoke it after a ticket completes, or on a schedule to update the project hygiene, write updates, check blockers etc."
 
@@ -139,23 +155,24 @@ An agent whose job is the projects' upkeep. Jacob: "perhaps this is an agent job
 - **Its limits (agreed by Jacob 2026-12-14):** it may write updates and fix bookkeeping (labels, links). Anything that changes the work (moving, reassigning, cancelling, reopening an issue) it only suggests, as a "needs you" row. Progress counts and marks are always counted from the issues, never written by it.
 - It is a profile like any other (`keeper`), so its harness and model are chosen the same way.
 
-## Reviews (decided 2026-12-14)
+## Reviews (decided 2026-12-14, built except the team's pull request)
 
 Jacob: "right now an agent finishes a 'in progress' ticket and messages me in the thread, what should actually happen? ie agent review -> my review -> done". And at work "In Review" means team review: he reviews first, then a teammate.
 
 - **Finishing is said on purpose.** The agent runs `issue ready "what changed"` (the family of `todo`), which moves the issue to In Review. A turn that ends without it is only a turn: In Progress, `● you` if it asked something.
 - **One In Review column, three stages** (label `review=agent|you|team`), the card's mark saying who has it. No extra columns (little at once):
-  - `agent` (mark: the reviewer's spinner): a different agent (a `reviewer` profile: another model or harness) reviews with a fresh context, the issue, the diff and the tests; findings only, it never edits. Findings go to the worker automatically and the issue returns to In Progress; after 2 rounds without agreement it comes to Jacob (Jacob: "sounds like a good place to start").
+  - `agent` (mark: the reviewer's spinner): a different agent (a `reviewer` profile: another model or harness) reviews with a fresh context, the issue, the diff and the tests; findings only, it never edits. Findings go to the worker automatically and the issue returns to In Progress, once: changes asked for again at review 2, or no clear verdict, come to Jacob (Jacob: "sounds like a good place to start"). An approval with notes under it also goes to the worker, as information.
   - `you` (mark: `● you`, a Needs-you row): the worker's summary, the reviewer's verdict and the diff's size. `gd` opens the diff in Hunk (his notes go to the worker); `a` approves; `x` requests changes (or `/changes <what>`; it opens the message field for what to change): back to In Progress, the message to the same agent, its context intact. Hunk notes count as asking for changes too. **Writing is a question (DEV-830):** writing in the thread during his review reaches the worker and its answer comes back, but the issue stays In Review, waiting for him (seen on DEV-620: a question sent it back to In Progress, leaving `a` nothing to approve). The thread's review line: `a approve · x request changes · gd diff · write to ask`. **Approving merges (Jacob, 2026-12-14, DEV-184):** with the team stage off, `a` is the merge: the runner rebases the branch onto main, runs the project's tests, fast-forwards main and pushes if the project's root says `push=true`, then Done. A failed rebase or tests land nothing: back to In Progress, to the same agent, with the error in the thread. With the team stage on, `a` hands over to it.
-  - `team` (mark: `◇ PR #123`, work only, not in Needs you): after his approval the shipping agent opens the PR (Jacob: yes, the team stage is a GitHub PR) and a teammate reviews it. Merged → Done; changes requested → the comments to the worker, In Progress.
+  - `team` (mark: `◇ team`, work only, not in Needs you): built as a stage that takes the issue after his approval. Not built (DEV-188): the shipping agent opening the PR (Jacob: yes, the team stage is a GitHub PR), the mark becoming `◇ PR #123`, and the PR's outcome coming back (merged → Done; changes requested → the comments to the worker, In Progress).
 - **Per project, each stage is on or off** (labels on the project's root, e.g. `review.agent=on`, `review.you=off`, `review.team=pr`). Agent review is on by default; with it off, `R` still asks an agent to review an issue. Jacob's review is on by default and can be off: such a project merges once agent review passes (Jacob: "some projects can be default off and merge things without my review"). With every stage off, ready goes straight to Done.
 - **Kept on the board:** the worker's summary at the handoff, the reviewer's verdict (a short list, labelled as the reviewer's), Jacob's approval or what he asked to change, the PR link.
 - **Events, not messages (DEV-608, 2026-12-14):** his approval, a verdict, a landing (or a failed one) and a hand-off each show in the thread as one line in its own colour, rendered by the reply's `kind`, with the longer text folded under it (`enter` opens): `✓ you approved · merged into main (3 commits) · 20:05`, `✓ claude approved (review 2)`, `✕ claude asked for changes (review 1) · sent to the worker`, `◑ claude: ready for review`, `✕ didn't merge: <why>`. The approval carries labels like the verdicts (`kind=approval`, `by=jacob`), so the thread no longer reads as if he typed "Approved.". The reviewer's steps show live and are not kept, as a worker's.
 - **Linear sees only the team's meaning:** In Progress, agent review and Jacob's review are Linear's In Progress; `team` is In Review; Done is Done.
-- **Hooks and custom workflows (proposed):** events (an issue ready, a stage passed, approved, done, a PR merged) can trigger external jobs or agent runs, per project. The board's watchers (an agent run when an event matches) are the likely base; a shell command per event for the simple cases.
+- **Hooks and custom workflows:** built for one event, a new worktree: a repo's `.board/worktree-setup` (or a `worktreeSetup` command in the screen's config) runs before the agent starts, and a failure stops the start and says why in the thread (DEV-389). Proposed for the rest: events (an issue ready, a stage passed, approved, done, a PR merged) can trigger external jobs or agent runs, per project. The board's watchers (an agent run when an event matches) are the likely base; a shell command per event for the simple cases.
 - **The runner always runs (decided, DEV-620):** noticing that a turn ended, posting replies, starting the reviewer, landing approvals and running hooks must not depend on the screen being open, so the runner is up whenever Rex is. It is a background tab `runner` in a Rex session of its own, `board`. Rex's config (`init.lua`) starts it each time the server loads it (`issue runner start --wait`, detached); a runner whose tab is closed starts its replacement; the screen starts one if it finds none. The lock decides which runs. Not launchd: without Rex no agent, reviewer or screen runs, and a hidden runner would only hold the lock and keep the visible one from starting. The screen's top line says `◌ runner down` (or starting, failing) on any view; Home's header says `runner up 2h` while it runs.
+- **The runner looks after itself (built, DEV-1071):** it runs under a small supervisor that restarts it after a crash (and gives up after three in five minutes, as a Needs-you row), from its own pinned checkout rather than the main one, and after a merge that touches its code it starts the new version beside itself on trial and hands over only once that one has run cleanly.
 
-## To-dos for Jacob (proposed 2026-12-14)
+## To-dos for Jacob (proposed 2026-12-14, not built)
 
 Jacob: "the agents should also be able to create tasks for me, not all of them will be linear tickets or coding tasks, it may be 'ask so and so for x' or 'set this up manually'".
 
@@ -164,7 +181,7 @@ Jacob: "the agents should also be able to create tasks for me, not all of them w
 - **Where they show:** a to-do an agent waits on is in Needs you ("DEV-94 waits on you: ask Sam for the API key"); the rest in a short "Your to-dos" list under it on Home, due first then oldest, at most 5, a key for all.
 - **Done is `x`, with an optional note.** If an issue waited on it, the note goes to its agent ("the key is in 1Password under staging"), and the issue turns ready. Finished to-dos go into the day's log.
 
-## The lead (proposed 2026-12-14)
+## The lead (proposed 2026-12-14, not built)
 
 Jacob keeps asking his agents "what's next?" and "status report?". Half of that is *what is true now* (in progress, waiting on him, blocked, finished overnight): the board knows it, so the screen shows it (Home), with no agent. The other half is *what should I do, and why* (what to pick next, what has stalled, which project drifts, what to drop): that takes judgment across projects, and is the lead's job.
 
@@ -176,7 +193,7 @@ Jacob keeps asking his agents "what's next?" and "status report?". Half of that 
 - **Limits as the keeper's:** bookkeeping on its own; anything that changes the work (starting agents, reprioritising, creating issues) is a suggestion Jacob accepts with one key. Starting agents always goes through the screen, so it can't quietly start five.
 - **Built in steps:** (1) a key (say `L`) runs a one-shot agent over a board snapshot and the focus note, and posts "what's next" to the lead thread; (2) a morning brief on a schedule, its top line on Home; (3) suggestions accepted with `y`; (4) talking it through in the thread.
 
-## The daily log (proposed 2026-12-14)
+## The daily log (proposed 2026-12-14, not built)
 
 A daily log of what is being worked on, what was done and what changed, kept up to date by the agents, and fed by Jacob with meeting context and discussion outcomes. It is the knowledge base's stream, and what lets the lead account for things that never reach an issue ("we agreed to drop X", "Sam needs this by Friday").
 
@@ -197,7 +214,8 @@ A daily log of what is being worked on, what was done and what changed, kept up 
 ## Build choices
 
 - **TUI first, web app later.** Keep the data layer independent of the UI so the web app can reuse it.
-- **OpenTUI** (React binding) is the likely base: it has a real text area (Ink has none), and the old mock proved it in a Rex tab. Use the `opentui` skill for its API.
+- **OpenTUI** (React binding) is the base (built on it): it has a real text area (Ink has none), and the old mock proved it in a Rex tab. Use the `opentui` skill for its API.
+- **The screen is a Rex popup** (`cmd+j`), over any session; it is only a view, so any number can be open.
 - Lessons from the Ink trial that still apply: take the board's returned change immediately instead of waiting for the feed; a claim past its lease is "ready"; hand the terminal to another program by opening `/dev/tty` for it and waiting synchronously.
 
 ## What went wrong in the old mock (avoid)
@@ -208,15 +226,17 @@ A daily log of what is being worked on, what was done and what changed, kept up 
 
 ## Open (most important first)
 
-1. **The adapter's details:** which session file belongs to which issue (a label on the task, set when the agent is started), how steps are summarised while it works, and how a long thread is shown (folded older turns?).
+1. **How a long thread is shown** (folded older turns?). Events fold their detail already; messages don't.
 2. **The knowledge base:** proposed as the daily log plus decisions promoted to project threads (see The daily log). Still open: work meetings, and whether agents also keep per-repo notes (files) as they go.
-3. **Hooks:** how hooks are written per project (board watchers, shell commands, or both). Where the runner lives is decided (see Reviews).
+3. **Hooks past the worktree's setup:** how they are written per project (board watchers, shell commands, or both).
 4. What flows to and from Linear, and when.
-5. Agent profiles: confirm the proposal (above).
-6. A tab of its own, a strip beside each session, or both.
+5. Which of the proposals comes first: the keeper, to-dos, the lead, the daily log.
+
+Settled since the first draft (2026-12-14): which pane and conversation belong to an issue (labels on its task: `rex.block`, set when the agent starts, and `resume`), live steps read from the session file and never stored, agent profiles (built as proposed), and where the screen lives (a Rex popup).
 
 ## How we work on it
 
-- **Mockups before code**, on made-up data, drawn as text frames so they can be checked at several sizes. Jacob tries them and says what to change; record his words and the change in this brief.
+- **Changes are issues on the board itself**, built by agents in `~/Dev/board-screen`, reviewed and landed through the screen; read that repo's project skill before changing it. A change to how the screen looks or behaves is recorded here, with Jacob's words and the date.
+- **For something new and visual, a mockup first** is still the cheap way: made-up data, drawn as text frames so it can be checked at several sizes. The repo's frame tests then pin what was agreed.
 - Check colours and spacing by eye where possible (a screenshot of the Rex tab), not only as values.
 - One question at a time; propose 2-3 options with a recommendation rather than an exhaustive survey.
