@@ -41,30 +41,51 @@ json="$(printf '%s\n' "${roots[@]}" | jq -R . | jq -s .)"
 # held for milliseconds; pi: trust.json.lock). Taking the same lock keeps this
 # script's read-modify-write from racing theirs and other runs of it. Like
 # proper-lockfile, a lock untouched for 10 s counts as stale (its holder died)
-# and is taken over. The wait is capped so both files fit in agent_spawn's 10 s.
-lock_stale=10 lock_wait=4
-held_lock="" tmp_file=""
-cleanup() { [ -n "$tmp_file" ] && rm -f "$tmp_file"; [ -n "$held_lock" ] && rmdir "$held_lock" 2>/dev/null; true; }
+# and is taken over. Only one run may take over at a time (it holds
+# <file>.lock.takeover, itself stale after 5 s), and it re-checks the lock's
+# age under that guard, then removes the stale lock and makes its own in one
+# go; so two runs that both saw the old lock can't both get in, or remove a
+# lock someone has just taken. The lock folder stays empty (proper-lockfile
+# removes stale ones with rmdir); a run knows its own by the folder's inode
+# and removes only that. The wait is capped so both files fit in agent_spawn's
+# 10 s.
+lock_stale=10 guard_stale=5 lock_wait=4
+held_lock="" held_ino="" tmp_file=""
+cleanup() { [ -n "$tmp_file" ] && rm -f "$tmp_file"; unlock; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 mtime() { stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null; }
+inode() { stat -f %i "$1" 2>/dev/null || stat -c %i "$1" 2>/dev/null; }
+age() { local m; m="$(mtime "$1")" || { echo 0; return; }; echo $(( $(date +%s) - m )); } # gone counts as fresh
+take() { mkdir "$1" 2>/dev/null && held_lock="$1" && held_ino="$(inode "$1")"; }
 lock() { # lockdir
-  local dir="$1" start=$SECONDS age
-  until mkdir "$dir" 2>/dev/null; do
-    age=$(( $(date +%s) - $(mtime "$dir" || date +%s) ))
-    if [ "$age" -ge "$lock_stale" ]; then
-      echo "agent-trust: taking over stale lock $dir (${age}s old)" >&2
-      rmdir "$dir" 2>/dev/null || rm -rf "$dir"; continue
+  local dir="$1" guard="$1.takeover" start=$SECONDS a
+  until take "$dir"; do
+    a="$(age "$dir")"
+    if [ "$a" -ge "$lock_stale" ]; then
+      if mkdir "$guard" 2>/dev/null; then
+        a="$(age "$dir")"
+        if [ "$a" -ge "$lock_stale" ] && rmdir "$dir" 2>/dev/null && take "$dir"; then
+          echo "agent-trust: took over stale lock $dir (${a}s old)" >&2
+        fi
+        rmdir "$guard" 2>/dev/null
+        [ -n "$held_lock" ] && break
+        continue
+      elif [ "$(age "$guard")" -ge "$guard_stale" ]; then
+        rmdir "$guard" 2>/dev/null; continue
+      fi
     fi
     if [ $((SECONDS - start)) -ge "$lock_wait" ]; then
-      echo "agent-trust: $dir is held (${age}s old); not changed. Run again, or remove it if nothing is writing." >&2
+      echo "agent-trust: $dir is held (${a}s old); not changed. Run again, or remove it if nothing is writing." >&2
       return 1
     fi
     sleep 0.05
   done
-  held_lock="$dir"
 }
-unlock() { rmdir "$held_lock" 2>/dev/null || true; held_lock=""; }
+unlock() { # only if the folder is still the one this run made
+  [ -n "$held_lock" ] && [ "$(inode "$held_lock")" = "$held_ino" ] && rmdir "$held_lock" 2>/dev/null
+  held_lock="" held_ino=""; true
+}
 
 # Under the lock: read, filter with jq to a temp file beside the real file
 # (through any symlink), then mv it over, so a reader sees the old file or the

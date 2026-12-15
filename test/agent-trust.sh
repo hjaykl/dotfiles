@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# test/agent-trust.sh [ROUNDS]: run .bin/agent-trust on 10 folders at once, in
+# a temporary HOME, and check that every folder ends up trusted in both files.
+# Each round runs once with no lock and once with a stale lock left by a dead
+# holder. Also checks that a held lock is waited on, then given up on.
+set -uo pipefail
+script="$(cd "$(dirname "$0")/.." && pwd)/.bin/agent-trust"
+rounds="${1:-5}" n=10 fails=0
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+tmp="$(cd "$tmp" && pwd -P)"
+for i in $(seq 1 $n); do mkdir -p "$tmp/dirs/d$i"; done
+
+fresh_home() { # dir
+  rm -rf "$1"; mkdir -p "$1/.pi/agent"
+  echo '{"numStartups":3,"projects":{"/kept":{"hasTrustDialogAccepted":true}}}' > "$1/.claude.json"
+  chmod 600 "$1/.claude.json"; : > "$1/.pi/agent/trust.json"
+}
+old_lock() { mkdir "$1"; touch -t 202001010000 "$1"; } # far past the 10 s stale limit
+check() { # name home
+  local name="$1" h="$2" c p left
+  c="$(jq '[.projects | to_entries[] | select(.value.hasTrustDialogAccepted)] | length' "$h/.claude.json" 2>/dev/null)"
+  p="$(jq 'length' "$h/.pi/agent/trust.json" 2>/dev/null)"
+  left="$(cd "$h" && ls -A . .pi/agent | grep -E '\.lock|agent-trust' | tr '\n' ' ')"
+  if [ "$c" = $((n + 1)) ] && [ "$p" = $n ] && [ -z "$left" ] \
+     && [ "$(jq .numStartups "$h/.claude.json")" = 3 ] && [ "$(stat -f %Lp "$h/.claude.json" 2>/dev/null || stat -c %a "$h/.claude.json")" = 600 ]; then
+    echo "ok   $name"
+  else
+    echo "FAIL $name: claude ${c:-invalid}/$((n + 1)), pi ${p:-invalid}/$n, left: ${left:-none}"; fails=$((fails + 1))
+  fi
+}
+run_all() { # home
+  for i in $(seq 1 $n); do HOME="$1" "$script" "$tmp/dirs/d$i" >/dev/null 2>&1 & done; wait
+}
+
+for r in $(seq 1 "$rounds"); do
+  h="$tmp/home"; fresh_home "$h"; run_all "$h"; check "round $r: $n at once, no lock" "$h"
+  fresh_home "$h"; old_lock "$h/.claude.json.lock"; old_lock "$h/.pi/agent/trust.json.lock"
+  run_all "$h"; check "round $r: $n at once, stale locks" "$h"
+done
+
+# A live lock (fresh) is waited on, then left alone: exit 1, file unchanged.
+h="$tmp/home"; fresh_home "$h"; mkdir "$h/.claude.json.lock"; before="$(cat "$h/.claude.json")"
+HOME="$h" "$script" "$tmp/dirs/d1" >/dev/null 2>&1; rc=$?
+if [ $rc = 1 ] && [ "$(cat "$h/.claude.json")" = "$before" ] && [ -d "$h/.claude.json.lock" ]; then echo "ok   held lock: gave up, file and lock untouched"
+else echo "FAIL held lock: exit $rc"; fails=$((fails + 1)); fi
+
+[ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

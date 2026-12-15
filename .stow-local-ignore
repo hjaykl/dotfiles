@@ -28,8 +28,9 @@ _darcs
 # fold it into this repo. install.sh links the extensions it needs instead.
 ^/\.pi$
 
-# Notes about this repo, not for $HOME.
+# Notes about this repo, and its tests, not for $HOME.
 ^/docs$
+^/test$
 
 # A small server and its packages (see board/README.md), run from here, not for $HOME.
 ^/board$

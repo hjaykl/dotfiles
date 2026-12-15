@@ -66,6 +66,7 @@ You may be working in some other project when this comes up. Make the change in 
 | Claude Code | Skills and `settings.json` are picked up live. `AGENTS.md` (= `CLAUDE.md`) at the next start. |
 | pi | `/reload` in pi (extensions, skills). `AGENTS.md` at the next start. |
 | `.agents/AGENTS.md` | Both agents read it at start: new sessions get it. |
+| `.bin/agent-trust` | Test with `test/agent-trust.sh` (10 runs at once in a temporary HOME, with and without a stale lock). `test/` stays in the repo, not stowed. |
 | A new file anywhere | `cd ~/.dotfiles && stow --target="$HOME" --restow .` |
 | A new shared skill | Restow, then link it into `~/.claude/skills` (re-run `./install.sh`, or `ln -s ../../.agents/skills/<name> ~/.claude/skills/<name>` if `~/.claude/skills` is a real folder) |
 
