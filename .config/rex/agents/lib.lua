@@ -527,40 +527,60 @@ local SPLITS = {
   below = { "vertical", "after" }, above = { "vertical", "before" },
 }
 
+-- Whether cwd is one of the roots in `list` (the trusted-roots text) or inside one.
+function M.under_root(cwd, list, home)
+  for line in (list or ""):gmatch("[^\n]+") do
+    local root = line:gsub("#.*", ""):gsub("%s+$", ""):gsub("^~", home)
+    if root ~= "" and (cwd == root or cwd:sub(1, #root + 1) == root .. "/") then return true end
+  end
+  return false
+end
+
+-- From agent-trust's rex.exec result: nil when it worked, else the warning
+-- and the retry line.
+function M.trust_outcome(r, err, bin, cwd)
+  if r and r.ok then return nil end
+  local why = r and ((r.stderr or ""):match("([^\n]+)\n*$") or ("exit " .. tostring(r.code))) or tostring(err)
+  return "agent-trust failed, trying again in the agent's tab: " .. why,
+    "AGENT_TRUST_WAIT=12 " .. M.shell_quote(bin) .. " " .. M.shell_quote(cwd) .. " >/dev/null; "
+end
+
 -- Folders under ~/.config/agents/trusted-roots are trusted, but Claude Code
 -- asks again for each git repo (or worktree) inside a trusted folder: a parent
 -- covers only plain subfolders. So before an agent starts in one, record the
 -- folder itself with agent-trust, and the agent never stops at the dialog.
 -- Folders outside the roots still ask.
+--
+-- agent-trust waits at most 4 s for a file's lock, so both files fit in
+-- agent_spawn's 10 s, but a lock left by a holder that died only counts as
+-- stale after 10 s. So it can give up. Then this returns a warning (agent-trust's
+-- last error line) and the shell line that tries again with a longer wait,
+-- for spawn to run in the agent's tab before the agent; nil when it worked or
+-- the folder isn't under a root.
 function M.trust_if_rooted(cwd)
-  if not cwd or cwd == "" then return end
+  if not cwd or cwd == "" then return nil end
   local home = os.getenv("HOME")
-  local list = (os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")) .. "/agents/trusted-roots"
-  local text = M.read_file(list)
-  if not text then return end
-  for line in text:gmatch("[^\n]+") do
-    local root = line:gsub("#.*", ""):gsub("%s+$", ""):gsub("^~", home)
-    if root ~= "" and (cwd == root or cwd:sub(1, #root + 1) == root .. "/") then
-      rex.exec({ home .. "/.bin/agent-trust", cwd }, { timeout = 10 })
-      return
-    end
-  end
+  local list = M.read_file((os.getenv("XDG_CONFIG_HOME") or (home .. "/.config")) .. "/agents/trusted-roots")
+  if not M.under_root(cwd, list, home) then return nil end
+  local bin = home .. "/.bin/agent-trust"
+  return M.trust_outcome(rex.exec({ bin, cwd }, { timeout = 10 }), nil, bin, cwd)
 end
 
 -- Start an agent in a new tab, or beside `o.anchor` (a block) when `o.split`
 -- is right/left/below/above, or as the first tab of a new session labelled
 -- `o.new_session`. It runs in your login shell (so PATH, nvm and the rest
 -- are as in any tab) and leaves you at that shell when it exits.
--- Returns { block_id, window_id?, session_id, agent, command }.
+-- Returns { block_id, window_id?, session_id, agent, command, warning? }:
+-- warning says the folder couldn't be trusted before the tab opened.
 function M.spawn(session_id, o)
   local agent = o.agent
   if agent == nil or agent == "auto" then agent = os.getenv("REX_DEFAULT_AGENT") or "claude" end
   local command = M.spawn_command(agent, o)
-  M.trust_if_rooted(o.cwd)
+  local warning, retry = M.trust_if_rooted(o.cwd)
   local layout = rex.layout.block{
     flavor = TERMINAL .. ".shell",
     label = o.label,
-    options = { cwd = o.cwd, initial_input = command .. "\r" },
+    options = { cwd = o.cwd, initial_input = (retry or "") .. command .. "\r" },
   }
   local focus = o.focus ~= false
   local r, err
@@ -597,7 +617,7 @@ function M.spawn(session_id, o)
   if err ~= nil or not r then error("could not open the agent's pane: " .. tostring(err), 0) end
   if r.block_ids and r.block_ids[1] then M.mark_sent(r.block_ids[1]) end
   return { block_id = r.block_ids and r.block_ids[1], window_id = r.window_id, session_id = session_id,
-    agent = agent, command = command }
+    agent = agent, command = command, warning = warning }
 end
 
 -- ---- git and pull requests -------------------------------------------------

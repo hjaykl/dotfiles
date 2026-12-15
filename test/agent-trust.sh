@@ -2,7 +2,8 @@
 # test/agent-trust.sh [ROUNDS]: run .bin/agent-trust on 10 folders at once, in
 # a temporary HOME, and check that every folder ends up trusted in both files.
 # Each round runs once with no lock and once with a stale lock left by a dead
-# holder. Also checks that a held lock is waited on, then given up on.
+# holder. Also checks that a held lock is waited on, then given up on, and
+# that AGENT_TRUST_WAIT waits long enough for a just-abandoned lock to go stale.
 set -uo pipefail
 script="$(cd "$(dirname "$0")/.." && pwd)/.bin/agent-trust"
 rounds="${1:-5}" n=10 fails=0
@@ -43,5 +44,16 @@ h="$tmp/home"; fresh_home "$h"; mkdir "$h/.claude.json.lock"; before="$(cat "$h/
 HOME="$h" "$script" "$tmp/dirs/d1" >/dev/null 2>&1; rc=$?
 if [ $rc = 1 ] && [ "$(cat "$h/.claude.json")" = "$before" ] && [ -d "$h/.claude.json.lock" ]; then echo "ok   held lock: gave up, file and lock untouched"
 else echo "FAIL held lock: exit $rc"; fails=$((fails + 1)); fi
+
+# A lock left 4 s ago by a holder that died: the default 4 s wait gives up
+# before it turns stale; AGENT_TRUST_WAIT=12 (agent_spawn's retry in the
+# agent's tab) waits for it to go stale and takes it over.
+fresh_home "$h"; mkdir "$h/.claude.json.lock"; touch -t "$(date -r $(( $(date +%s) - 4 )) +%Y%m%d%H%M.%S)" "$h/.claude.json.lock"
+HOME="$h" "$script" "$tmp/dirs/d1" >/dev/null 2>&1; rc=$?
+HOME="$h" AGENT_TRUST_WAIT=12 "$script" "$tmp/dirs/d1" >/dev/null 2>&1; rc2=$?
+if [ $rc = 1 ] && [ $rc2 = 0 ] && [ ! -e "$h/.claude.json.lock" ] \
+   && [ "$(jq --arg d "$tmp/dirs/d1" '.projects[$d].hasTrustDialogAccepted' "$h/.claude.json")" = true ]; then
+  echo "ok   recently dead holder: gave up at 4 s, trusted with AGENT_TRUST_WAIT=12"
+else echo "FAIL recently dead holder: default exit $rc, AGENT_TRUST_WAIT=12 exit $rc2"; fails=$((fails + 1)); fi
 
 [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }

@@ -48,8 +48,9 @@ json="$(printf '%s\n' "${roots[@]}" | jq -R . | jq -s .)"
 # lock someone has just taken. The lock folder stays empty (proper-lockfile
 # removes stale ones with rmdir); a run knows its own by the folder's inode
 # and removes only that. The wait is capped so both files fit in agent_spawn's
-# 10 s.
-lock_stale=10 guard_stale=5 lock_wait=4
+# 10 s; AGENT_TRUST_WAIT (seconds) changes it, as agent_spawn's retry in the
+# agent's tab does, waiting long enough for a dead holder's lock to go stale.
+lock_stale=10 guard_stale=5 lock_wait="${AGENT_TRUST_WAIT:-4}"
 held_lock="" held_ino="" tmp_file=""
 cleanup() { [ -n "$tmp_file" ] && rm -f "$tmp_file"; unlock; }
 trap cleanup EXIT

@@ -12,10 +12,12 @@
 local HERE = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)/[^/]*$")
 local lib = dofile(HERE .. "/../lib.lua")
 
-local failures, passed = {}, 0
+-- The count lives in a table: in rex do, once a pcall has caught an error,
+-- assignments to an upvalue (a plain local counter) stop reaching the caller.
+local failures, tally = {}, { passed = 0 }
 local function check(name, got, want)
   if got == want then
-    passed = passed + 1
+    tally.passed = tally.passed + 1
   else
     failures[#failures + 1] = string.format("%s\n    want %q\n    got  %q", name, tostring(want), tostring(got))
   end
@@ -86,7 +88,25 @@ check("spawn prompt_file", lib.spawn_command("pi", { prompt_file = "/tmp/a b" })
 check("quote", lib.shell_quote("it's"), "'it'\\''s'")
 check("unknown agent", pcall(lib.spawn_command, "vim", {}), false)
 
+-- Trusting a folder before an agent starts there.
+local roots = "~/Dev # comment\n\n/opt/w\n"
+check("root itself", lib.under_root("/h/Dev", roots, "/h"), true)
+check("inside a root", lib.under_root("/h/Dev/x/y", roots, "/h"), true)
+check("absolute root", lib.under_root("/opt/w/a", roots, "/h"), true)
+check("prefix isn't a root", lib.under_root("/h/Devices", roots, "/h"), false)
+check("outside roots", lib.under_root("/elsewhere", roots, "/h"), false)
+check("no roots file", lib.under_root("/h/Dev", nil, "/h"), false)
+check("trust ok", lib.trust_outcome({ ok = true, code = 0, stderr = "" }, nil, "/b", "/d"), nil)
+local held = { ok = false, code = 1, stderr = "agent-trust: /h/.claude.json.lock is held (3s old); not changed.\n" }
+local warning, retry = lib.trust_outcome(held, nil, "/h/.bin/agent-trust", "/h/Dev/it's")
+check("trust failed warns", warning, "agent-trust failed, trying again in the agent's tab: agent-trust: /h/.claude.json.lock is held (3s old); not changed.")
+check("trust failed retries", retry, "AGENT_TRUST_WAIT=12 '/h/.bin/agent-trust' '/h/Dev/it'\\''s' >/dev/null; ")
+check("trust failed, no stderr", (lib.trust_outcome({ ok = false, code = 2, stderr = "" }, nil, "/b", "/d")),
+  "agent-trust failed, trying again in the agent's tab: exit 2")
+check("trust didn't run", (lib.trust_outcome(nil, "timed out", "/b", "/d")),
+  "agent-trust failed, trying again in the agent's tab: timed out")
+
 if #failures > 0 then
-  error(#failures .. " failed, " .. passed .. " passed\n  " .. table.concat(failures, "\n  "), 0)
+  error(#failures .. " failed, " .. tally.passed .. " passed\n  " .. table.concat(failures, "\n  "), 0)
 end
-return passed .. " passed"
+return tally.passed .. " passed"
