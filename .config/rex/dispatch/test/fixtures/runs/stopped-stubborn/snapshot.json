@@ -46,8 +46,8 @@
   "report": null,
   "undeclared": false,
   "cost": null,
-  "upto": 1401,
-  "lines": 8,
+  "upto": 1509,
+  "lines": 9,
   "_": {
     "pending": 0,
     "credit": null,
@@ -59,10 +59,13 @@
     "nudged": false,
     "closing": true,
     "exiting": true,
-    "exit_at": "2026-12-18T09:00:10.000Z",
-    "exited_at": "2026-12-18T09:00:20.300Z",
+    "exit_at": "2026-12-18T09:00:20.100Z",
+    "exited_at": "2026-12-18T09:00:30.300Z",
     "idle_at": null,
     "background": 0,
-    "t0": "2026-12-18T09:00:00.200Z"
+    "t0": "2026-12-18T09:00:00.200Z",
+    "queued": false,
+    "lost": false,
+    "forced": true
   }
 }

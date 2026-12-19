@@ -13,19 +13,8 @@
 local HERE = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)/[^/]*$")
 local HOME = os.getenv("HOME") or ""
 
--- L1's module, or (until it is merged) the tests' stand-in for it.
-local function module(name)
-  local real = HERE .. "/" .. name .. ".lua"
-  local f = io.open(real)
-  if f then
-    f:close()
-    return dofile(real)
-  end
-  return dofile(HERE .. "/test/stand-ins/" .. name .. ".lua")
-end
-
-local store = module("store")
-local reduce = module("reduce")
+local store = dofile(HERE .. "/store.lua")
+local reduce = dofile(HERE .. "/reduce.lua")
 local rexapi = dofile(HERE .. "/rexapi.lua")
 local lib = dofile(HERE .. "/../agents/lib.lua")
 
@@ -412,13 +401,16 @@ local function ours_in(session)
 end
 
 -- Is there a place for this spec? true, or false, which limit, how many are
--- there now.
+-- there now. A run whose tab is being opened this moment has only its `created`
+-- line, and has taken its place already. Ask under store.lock.
 function M.room(spec)
   local limits = store.config().limits
-  local active, owners = 0, {}
+  local active, owners, opening = 0, {}, {}
   for _, run in ipairs(store.open()) do
     local snap = store.snapshot(run)
-    if snap and ACTIVE[snap.state] then
+    local opens = snap and run ~= spec.run and snap.state == "queued" and not snap._.queued
+    if opens then opening[#opening + 1] = run end
+    if opens or (snap and ACTIVE[snap.state]) then
       active = active + 1
       owners[#owners + 1] = snap.owner
     end
@@ -436,6 +428,10 @@ function M.room(spec)
   local session = session_for(spec)
   if session then
     local n = ours_in(session)
+    for _, run in ipairs(opening) do
+      local other = spec_of(run)
+      if other and session_for(other) == session then n = n + 1 end
+    end
     if n >= limits.per_session then return false, "per_session", n end
   end
   return true
@@ -507,6 +503,12 @@ function M.launch(run)
   return place
 end
 
+-- What a repeated start answers: the run the first one made.
+local function again(run, snap)
+  return { run = run, state = snap.state, block = snap.block, session = snap.session, window = snap.window,
+    dir = store.dir(run), existing = true }
+end
+
 -- dispatch_start: everything from arguments to an open tab. Returns the
 -- action's answer, or nil, code, message, and (at_limit) the limit's details.
 function M.start(args)
@@ -516,10 +518,7 @@ function M.start(args)
   local key = a.key ~= nil and a.key ~= "" and tostring(a.key) or nil
   local first = key and store.key_run(key)
   local snap = first and store.snapshot(first)
-  if snap then
-    return { run = first, state = snap.state, block = snap.block, session = snap.session, window = snap.window,
-      dir = store.dir(first), existing = true }
-  end
+  if snap then return again(first, snap) end
 
   local spec, prompt, message = M.resolve(args)
   if not spec then return nil, prompt, message end
@@ -527,8 +526,18 @@ function M.start(args)
     return nil, "no_session", spec.session and ("no Rex session called " .. spec.session .. " (new_session= makes one)")
       or "Rex has no sessions (new_session= makes one)"
   end
+  -- From here to the `created` line one start at a time: two with the same key,
+  -- or for the last place, must not both go on.
+  if not store.lock(20) then return nil, "rex_failed", "other starts have held the lock for 20 s; try again" end
+  first = key and store.key_run(key)
+  snap = first and store.snapshot(first)
+  if snap then
+    store.unlock()
+    return again(first, snap)
+  end
   local room, limit, active = M.room(spec)
   if not room and not spec.queue then
+    store.unlock()
     return nil, "at_limit", "the limit is reached (" .. limit .. ": " .. active .. "); queue=true waits for a place",
       { limit = limit, active = active }
   end
@@ -540,8 +549,9 @@ function M.start(args)
     type = "created", src = "action", kind = spec.kind, owner = spec.owner, ref = spec.ref, label = spec.label,
     harness = spec.harness, model = spec.model, effort = spec.effort, profile = spec.profile, cwd = spec.cwd,
     access = spec.access, report = spec.report, keep_tab = spec.keep_tab, timeout_s = spec.timeout_s,
-    wait_limit_s = spec.wait_limit_s, budget_usd = spec.budget_usd, key = spec.key,
+    wait_limit_s = spec.wait_limit_s, budget_usd = spec.budget_usd, key = spec.key, queued = not room or nil,
   })
+  store.unlock()
   if not room then return { run = run, state = "queued", dir = store.dir(run) } end
 
   local place
@@ -561,7 +571,7 @@ local function message_of(snap, msg)
 end
 M.message_of = message_of
 
--- Queue a message. opts = { from = <caller's block>, resume, nudge }.
+-- Queue a message. opts = { from = <caller's block>, resume, nudge, carry_on }.
 function M.send(run, text, opts)
   opts = opts or {}
   local snap, code, why = M.snapshot(run)
@@ -573,7 +583,8 @@ function M.send(run, text, opts)
   local msg = store.new_msg_id(run)
   store.write(store.path(run, "queue/" .. msg .. ".md"), text)
   append(run, { type = "msg_queued", msg = msg, hash = store.hash(text), bytes = #text,
-    resume = opts.resume or nil, nudge = opts.nudge or nil, from = line and opts.from or nil })
+    resume = opts.resume or nil, nudge = opts.nudge or nil,
+    carry_on = opts.carry_on or nil, from = line and opts.from or nil })
   return msg
 end
 
@@ -590,11 +601,14 @@ function M.deliver(run, msg)
   if not adapter then return nil, "unknown_harness", "no harness called " .. tostring(snap.harness) end
   if adapter.deliver then
     local ok, err = adapter.deliver(snap, store.dir(run), msg)
-    if not ok then return nil, "rex_failed", tostring(err) end
-    -- The adapter may have written the line itself.
-    m = message_of(store.snapshot(run), msg)
-    if m and m.status == "queued" then append(run, { type = "msg_typed", msg = msg, how = "handed" }) end
-    return "typed"
+    -- Handing over again does nothing (the adapter's promise), so the line can
+    -- come after: killed in between, the next pass writes it.
+    if ok then
+      append(run, { type = "msg_typed", msg = msg, how = "handed" })
+      return "typed"
+    end
+    -- Nothing in there to take it (an adopted pane): type it.
+    if err ~= "not_watching" then return nil, "rex_failed", tostring(err) end
   end
   local text = store.read(store.path(run, "queue/" .. msg .. ".md"))
   if not text then return nil, "no_such_msg", "message " .. msg .. " has no file" end
@@ -623,13 +637,19 @@ local function ask_to_leave(snap)
   return true
 end
 
-function M.exit(run)
+-- `force`: it was asked and is still there, so its process is ended. The pane
+-- stays, with its shell.
+function M.exit(run, force)
   local snap, code, why = M.snapshot(run)
   if not snap then return nil, code, why end
-  local ok
-  ok, code, why = ask_to_leave(snap)
-  if not ok then return nil, code, why end
-  append(run, { type = "exit_requested" })
+  if force then
+    rexapi.kill(snap.block) -- if even that fails, `due` has the pane closed next
+  else
+    local ok
+    ok, code, why = ask_to_leave(snap)
+    if not ok then return nil, code, why end
+  end
+  append(run, { type = "exit_requested", force = force or nil })
   return true
 end
 

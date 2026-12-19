@@ -1,14 +1,15 @@
 -- The reducer: what state a run is in, worked out from its journal.
 --
 --   fold(snap, line)       -> snap                  one journal line at a time, in file order
---   due(snap, now)         -> { lines, ops, next }  what only the clock can decide
+--   due(snap, now, up)     -> { lines, ops, next }  what only the clock can decide (up: since when the
+--                                                   listening script has been listening; may be nil)
 --   from_rex(snap, event)  -> line or nil           what to write for something Rex said
 --   result(snap)           -> result.json
 --
 -- The rules are dispatch's contracts/reducer.md; contracts/tools/reduce.mjs is the same rules in
 -- JavaScript and this file follows it line for line. test/l1.lua holds it to the fixtures.
 --
--- Pure Lua 5.1: no rex.*, no files, no clock. `now`, `next` and `stuck_after` are epoch seconds.
+-- Pure Lua 5.1: no rex.*, no files, no clock. `now`, `up`, `next` and `stuck_after` are epoch seconds.
 -- When a run is in the wrong state, read its events.jsonl beside `on` below: each line type has
 -- one function there, and nothing else changes a snapshot.
 --
@@ -20,10 +21,11 @@ local M = {}
 M.API = 1
 M.TERMINAL = { done = true, failed = true, stopped = true, gone = true }
 -- Seconds.
-M.T = { start = 60, settle = 2, error = 30, vanished = 15, unconfirmed = 120, draft = 300, exit = 10 }
+M.T = { start = 60, settle = 2, error = 30, vanished = 15, unconfirmed = 120, draft = 300, exit = 10, back = 30 }
 
--- The one message the dispatcher itself ever sends.
+-- The two messages the dispatcher itself ever sends.
 M.NUDGE = 'Before you finish, say how it went: run `dispatch done --ok "<one line>"` or `dispatch done --problem "<one line>"`.'
+M.CARRY_ON = "A restart of the terminal cut off what you were doing. Check how far you got, then carry on and finish the task."
 
 -- For writing JSON (store.encode). The list part names the fields that are null when nil; a named
 -- key says the same of that field's own table. `list = true`: it is a list (so an empty one is [])
@@ -118,7 +120,7 @@ local function fresh(l)
     _ = { -- the reducer's own memory; reducer.md, "The snapshot", says what each is for
       pending = 0, credit = nil, rex = nil, first_hash = nil, first_seen = false, expect_prompt = false,
       hold = false, nudged = false, closing = false, exiting = false, exit_at = nil, exited_at = nil,
-      idle_at = nil, background = 0, t0 = nil,
+      idle_at = nil, background = 0, t0 = nil, queued = l.queued and true or false, lost = false, forced = false,
     },
   }
 end
@@ -231,7 +233,7 @@ function on.resumed(s, l, t)
   s.alive, s.attended, s.waiting, s.error = nil, false, nil, nil
   local _ = s._
   _.t0, _.exited_at, _.exiting, _.exit_at, _.closing = t, nil, false, nil, false
-  _.hold, _.pending, _.credit = false, 0, nil
+  _.hold, _.lost, _.forced, _.pending, _.credit = false, false, false, 0, nil
   local m = l.msg and message(s, l.msg)
   if m and m.status == "queued" then m.status, m.typed, m.how, m.stuck = "typed", t, "resume", nil end
   if l.prompt_hash then _.first_hash, _.first_seen = l.prompt_hash, false end
@@ -241,6 +243,13 @@ end
 
 function on.harness(s, l, t)
   heard(s)
+  -- Back with the same conversation, and the dispatcher did not do it: Rex restarted, and started the
+  -- harness again. The turn that was running is lost; a task is told to carry on.
+  if l.source == "resume" and l.conversation == s.conversation
+    and (s.state == "working" or s.state == "waiting" or (s.state == "idle" and s._.hold)) then
+    s._.hold, s._.lost, s._.credit, s._.idle_at = true, s.kind == "task", nil, t
+    idle(s, t)
+  end
   s.conversation, s.transcript = l.conversation or s.conversation, l.transcript or s.transcript
   s.model = s.model or l.model
   if s.state == "starting" and not s._.expect_prompt then s._.idle_at = t; idle(s, t) end
@@ -319,7 +328,10 @@ function on.pane_closed(s, _, t)
   if not terminal(s) and not s._.closing then go(s, "gone", t, "pane_closed") end
 end
 
-function on.closed(s) s.tab = "closed"; s._.closing = true end
+function on.closed(s, _, t)
+  s.tab, s._.closing = "closed", true
+  if not terminal(s) then s._.pending, s.waiting = 0, nil; go(s, "stopped", t, "closed") end
+end
 
 function on.stop_requested(s, l, t)
   s._.exiting, s._.exit_at = true, t
@@ -327,7 +339,10 @@ function on.stop_requested(s, l, t)
   if not terminal(s) then s._.pending = 0; go(s, "stopped", t, l.reason) end
 end
 
-function on.exit_requested(s, _, t) s._.exiting, s._.exit_at = true, t end
+function on.exit_requested(s, l, t)
+  s._.exiting, s._.exit_at = true, t
+  if l.force then s._.forced = true end
+end
 
 function on.verdict(s, l, t, before)
   if l.seen ~= before or terminal(s) then return end -- decided on an older journal, or already ended
@@ -362,6 +377,7 @@ function on.msg_queued(s, l, t)
     nudge = l.nudge and true or false, resume = l.resume and true or false,
   }
   if l.nudge then s._.nudged = true end
+  if l.carry_on then s._.lost = false end
 end
 
 function on.msg_typed(s, l, t)
@@ -413,7 +429,7 @@ end
 
 -- ---- what the clock decides ------------------------------------------------
 
-function M.due(s, now)
+function M.due(s, now, up)
   local T, _ = M.T, s._
   local lines, ops = {}, {}
   -- In a table, not two locals: in Rex's Lua, once a pcall anywhere has caught an error, what a
@@ -452,12 +468,15 @@ function M.due(s, now)
       elseif s.report and s.report.status == "problem" then decide("failed", "reported", "settled")
       else decide("done", nil, "settled", owes or nil) end
     end
+    -- a restart cut its turn off
+    if s.kind == "task" and state == "idle" and _.lost and not s.attended and s.alive == true then ops[#ops + 1] = { op = "carry_on" } end
     -- 2 it never came up
     if state == "starting" and passed(M.epoch(_.t0), T.start) then decide("failed", "start", "start") end
-    -- 3 the harness left in the middle of a turn, unasked
+    -- 3 the harness left in the middle of a turn, unasked. After a restart Rex may be about to start
+    -- it again, so a script that has only just begun to listen waits a little longer.
     if s.alive == false and _.exited_at and not _.exiting
       and (state == "starting" or state == "working" or state == "waiting")
-      and passed(M.epoch(_.exited_at), T.vanished) then decide("gone", "vanished", "vanished") end
+      and passed(math.max(M.epoch(_.exited_at) + T.vanished, up and up + T.back or 0), 0) then decide("gone", "vanished", "vanished") end
     -- 4 an error that has stood
     if s.error and not s.error.final and passed(M.epoch(s.error.at), T.error) then decide("failed", "error", "error") end
     -- 5 waiting for a person too long
@@ -480,7 +499,12 @@ function M.due(s, now)
     if s.alive == true and s.tab == "open" and not _.exiting then ops[#ops + 1] = { op = "exit" } end
     local unwanted = _.closing or s.keep_tab == "never" or (s.keep_tab == "on-failure" and state == "done")
     local stubborn = _.exiting and s.alive == true and _.exit_at and passed(M.epoch(_.exit_at), T.exit)
-    if s.tab == "open" and s.tab_ours and ((unwanted and s.alive == false) or stubborn) then ops[#ops + 1] = { op = "close" } end
+    -- One that will not leave: end its process, so that a tab that is to be kept is kept. Close the tab
+    -- when it is not to be kept, or when ending the process did not help either.
+    if s.tab == "open" and s.tab_ours then
+      if (unwanted and s.alive == false) or (stubborn and (unwanted or _.forced)) then ops[#ops + 1] = { op = "close" }
+      elseif stubborn then ops[#ops + 1] = { op = "exit", force = true } end
+    end
   end
 
   -- Messages: one at a time, in order. Nothing is typed in the pass that ends the run.

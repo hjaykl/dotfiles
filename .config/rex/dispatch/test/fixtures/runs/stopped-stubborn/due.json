@@ -12,6 +12,25 @@
     "lines": [],
     "ops": [
       {
+        "op": "exit",
+        "force": true
+      }
+    ],
+    "next": null
+  },
+  {
+    "after": 7,
+    "now": 1797584425,
+    "lines": [],
+    "ops": [],
+    "next": 1797584430.1
+  },
+  {
+    "after": 7,
+    "now": 1797584430.2,
+    "lines": [],
+    "ops": [
+      {
         "op": "close"
       }
     ],

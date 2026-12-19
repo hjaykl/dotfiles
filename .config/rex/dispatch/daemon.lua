@@ -25,9 +25,10 @@ D.ASK = 30          -- seconds between asking Rex about every pane
 D.KEEP = 30         -- seconds between looks at the kept programs
 D.STARTS = 3        -- this many starts of a kept program ...
 D.STARTS_IN = 600   -- ... within this long, and it is left alone as long again
--- A run is `queued` from its `created` line until its `started` line, also while
--- dispatch_start is opening its tab. An action is cut off at 30 s, so after this
--- long nobody else is starting it.
+-- A run is `queued` from its `created` line until its `started` line. One that was
+-- put in the queue says so and is started as soon as there is room. For any other,
+-- dispatch_start is opening its tab; an action is cut off at 30 s, so after this
+-- long it died on the way.
 D.QUEUE_GRACE = 35
 
 -- deps: store, reduce, ops, rexapi; for tests also clock (epoch seconds), log.
@@ -43,6 +44,7 @@ function D.new(deps)
     said = {},    -- log text -> when it was last written
     at = {},      -- beat, ask, keep, minute: when each was last done
     me = deps.me or {},
+    up = deps.up or (deps.clock or os.time)(), -- since when this script has been listening
   }, D)
   return self
 end
@@ -201,7 +203,11 @@ end
 local OPS = {}
 
 function OPS.nudge(self, r)
-  return self.ops.send(r.run, self.reduce.NUDGE, { nudge = true, src = "daemon" })
+  return self.ops.send(r.run, self.reduce.NUDGE, { nudge = true })
+end
+
+function OPS.carry_on(self, r)
+  return self.ops.send(r.run, self.reduce.CARRY_ON, { carry_on = true })
 end
 
 function OPS.deliver(self, r, op)
@@ -220,7 +226,15 @@ function OPS.deliver(self, r, op)
 end
 
 function OPS.resume(self, r, op) return self.ops.resume(r.run, { msg = op.msg }) end
-function OPS.exit(self, r) return self.ops.exit(r.run) end
+function OPS.exit(self, r, op)
+  local ok, code, message = self.ops.exit(r.run, op.force)
+  -- A harness whose process was ended says nothing itself.
+  if ok and op.force and self.rexapi.at_shell(r.snap.block) then
+    self:catch_up(r)
+    self:heard(r, "terminal.program_resume_changed", { records = {}, reason = "ended" })
+  end
+  return ok, code, message
+end
 function OPS.close(self, r)
   local closed, code, message = self.ops.close(r.run)
   if closed == nil then return nil, code, message end
@@ -253,12 +267,12 @@ function D:pass(run)
   if r.missing or r.left then self:ask(r) end
   self:look(r)
 
-  local due = self.reduce.due(r.snap, self.clock())
+  local due = self.reduce.due(r.snap, self.clock(), self.up)
   for _, op in ipairs(due.ops) do
     -- Keys would answer a permission prompt. Rex knows of one at once, the
     -- journal a moment later, so ask right before typing.
     if op.op == "deliver" and self:ask(r) then
-      due = self.reduce.due(r.snap, self.clock())
+      due = self.reduce.due(r.snap, self.clock(), self.up)
       break
     end
   end
@@ -316,10 +330,15 @@ function D:start_queued(open)
     local s = r and r.snap
     -- `alive`: its harness has reported, so someone did open its tab.
     if s and s.state == "queued" and s.alive == nil
-      and self.clock() - self.reduce.epoch(s.created) >= D.QUEUE_GRACE then
+      and (s._.queued or self.clock() - self.reduce.epoch(s.created) >= D.QUEUE_GRACE) then
       local spec = self.store.read_json(self.store.path(run, "run.json"))
-      if spec and self.ops.room(spec) then
-        local ok, why, first = self:attempt(r, "launch", function() return self.ops.launch(run) end)
+      -- Looked at again under the lock: a start may be taking the last place.
+      if spec and self.ops.room(spec) and self.store.lock(1) then
+        local ok, why, first = self:attempt(r, "launch", function()
+          if not self.ops.room(spec) then return true end
+          return self.ops.launch(run)
+        end)
+        self.store.unlock()
         if not ok and first then
           self:append(r, "daemon", { type = "note", text = self.reduce.preview("could not start: " .. why, 300) })
         end

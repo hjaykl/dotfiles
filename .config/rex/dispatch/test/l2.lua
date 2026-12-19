@@ -1,6 +1,6 @@
 -- Tests for the Claude Code adapter and ~/.bin/dispatch-hook that need no live
 -- harness. Run on a throwaway Rex server (~/Dev/dispatch/lanes/README.md):
---   rex do .config/rex/dispatch/test/l2.lua
+--   rex do .config/rex/dispatch/test/run.lua only=l2
 -- The cases are the contracts' ($DISPATCH_CONTRACTS, default
 -- ~/Dev/dispatch/contracts); their checker's ajv is found beside them.
 
@@ -12,8 +12,6 @@ local CONTRACTS = os.getenv("DISPATCH_CONTRACTS") or (HOME .. "/Dev/dispatch/con
 local HOOK = HERE .. "/../../../../.bin/dispatch-hook"
 local claude = dofile(HERE .. "/../adapters/claude.lua")
 
-local failures, tally = {}, { passed = 0 }
-
 -- A value as text with its keys in order, so two can be compared.
 local function show(v)
   if type(v) ~= "table" then return type(v) == "string" and string.format("%q", v) or tostring(v) end
@@ -23,11 +21,8 @@ local function show(v)
   for i, k in ipairs(keys) do keys[i] = tostring(k) .. "=" .. show(v[k]) end
   return "{" .. table.concat(keys, ", ") .. "}"
 end
-local function check(name, got, want)
-  got, want = show(got), show(want)
-  if got == want then tally.passed = tally.passed + 1
-  else failures[#failures + 1] = name .. "\n    want " .. want .. "\n    got  " .. got end
-end
+local count = check -- run.lua's
+local function check(name, got, want) return count("l2: " .. name, show(got), show(want)) end
 
 local function sh(script, ...)
   local r, err = rex.exec({ "/bin/sh", "-c", script, "sh", ... }, { timeout = 25 })
@@ -66,13 +61,14 @@ end
 local function hook(root, env, stdin, path)
   local input = TMP .. "/stdin"
   write(input, type(stdin) == "table" and rex.json.encode(stdin) or stdin)
-  return sh([[in=$1 hook=$2 root=$3 run=$4 block=$5 path=$6
-    unset DISPATCH_RUN REX_BLOCK
+  return sh([[in=$1 hook=$2 root=$3 run=$4 block=$5 path=$6 entry=$7
+    unset DISPATCH_RUN REX_BLOCK CLAUDE_CODE_ENTRYPOINT
+    [ -n "$entry" ] && export CLAUDE_CODE_ENTRYPOINT="$entry"
     [ -n "$run" ] && export DISPATCH_RUN="$run"
     [ -n "$block" ] && export REX_BLOCK="$block"
     [ -n "$path" ] && PATH=$path
     DISPATCH_STATE=$root "$hook" < "$in"]],
-    input, HOOK, root, env.run or "", env.block or "", path or "")
+    input, HOOK, root, env.run or "", env.block or "", path or "", env.entry or "cli")
 end
 
 local journals = {}
@@ -194,6 +190,12 @@ do
     check(name .. ": nothing written", files(root), before)
     check(name .. ": nothing started", started(), false)
   end
+  -- `claude -p` started by the run's own agent: the run is not its.
+  root = state_with_run()
+  before = files(root)
+  local r = hook(root, { run = RUN, entry = "sdk-cli" }, PROMPT, STUBS)
+  check("claude -p in a run", { r.code, r.stdout, files(root), started() }, { 0, "", before, false })
+
   sh('PATH=$1; cat', STUBS)
   check("the stand-in commands do leave a mark", started(), true)
 end
@@ -235,8 +237,8 @@ end
 local ENV = { DISPATCH_RUN = RUN, DISPATCH_STATE = os.getenv("DISPATCH_STATE") }
 local MODES = { ["read-only"] = "dontAsk", write = "auto", ["write+push"] = "auto" }
 local DENY = {
-  ["read-only"] = { "Edit", "Write", "NotebookEdit", "Bash(git push *)" },
-  write = { "Bash(git push *)", "Bash(gh pr merge *)" },
+  ["read-only"] = { "Edit", "Write", "NotebookEdit", "Bash(git push *)", "Bash(git -* push *)" },
+  write = { "Bash(git push *)", "Bash(git -* push *)", "Bash(gh pr merge *)" },
 }
 local function settings(dir) return rex.json.decode(read(dir .. "/claude-settings.json") or "null") end
 
@@ -276,7 +278,7 @@ do
     extra = { claude = { settings = extra } } }, dir) }, {})
   check("allow patterns", settings(dir).permissions.allow, { "Bash(dispatch done *)", "Bash(docker ps *)" })
   check("extra settings: lists append", settings(dir).permissions.deny,
-    { "Edit", "Write", "NotebookEdit", "Bash(git push *)", "WebFetch" })
+    { "Edit", "Write", "NotebookEdit", "Bash(git push *)", "Bash(git -* push *)", "WebFetch" })
   check("extra settings: values win", settings(dir).agentPushNotifEnabled, true)
   check("extra settings: an empty list stays one", read(dir .. "/claude-settings.json"):find('"Stop":%s*%[%]') ~= nil, true)
   for name, text in pairs{ ["not JSON"] = "{", ["a list"] = "[]" } do
@@ -347,5 +349,3 @@ do
 end
 
 sh('rm -rf "$1"', TMP)
-print(string.format("l2: %d passed, %d failed", tally.passed, #failures))
-if #failures > 0 then error("l2 failed:\n  " .. table.concat(failures, "\n  "), 0) end

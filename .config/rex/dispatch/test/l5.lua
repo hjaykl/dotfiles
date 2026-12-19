@@ -110,6 +110,8 @@ local function world(now)
     table.sort(out)
     return out
   end
+  function store.lock() w.locks = (w.locks or 0) + 1 return not w.locked end
+  function store.unlock() w.locks = w.locks - 1 end
   function store.done(run) w.trap("done") w.open[run] = nil end
   function store.beat(t) w.beats[#w.beats + 1] = t end
 
@@ -121,9 +123,10 @@ local function world(now)
     w.calls[#w.calls + 1] = c
   end
   function ops.send(run, text, opts)
-    called("nudge", run)
-    check("a nudge is the reducer's text, marked as one", { text, opts.nudge }, { reduce.NUDGE, true })
-    if w.act then store.append(run, { src = "daemon", type = "msg_queued", msg = "m-nudge0", hash = "00000000000000ff", nudge = true }) end
+    local name = opts.carry_on and "carry_on" or "nudge"
+    called(name, run)
+    check("a " .. name .. " is the reducer's text, marked as one", { text, opts[name] }, { name == "nudge" and reduce.NUDGE or reduce.CARRY_ON, true })
+    if w.act then store.append(run, { src = "daemon", type = "msg_queued", msg = "m-nudge0", hash = "00000000000000ff", [name] = true }) end
     return "m-nudge0"
   end
   function ops.deliver(run, msg)
@@ -137,9 +140,10 @@ local function world(now)
     if w.resume_fails then return nil, "no_conversation", "none" end
     return {}
   end
-  function ops.exit(run)
-    called("exit", run)
-    if w.act then store.append(run, { src = "daemon", type = "exit_requested" }) end
+  function ops.exit(run, force)
+    called("exit", run, { force = force })
+    if w.act then store.append(run, { src = "daemon", type = "exit_requested", force = force }) end
+    if force and w.act then w.shell["block:" .. run] = true end
     return true
   end
   function ops.close(run)
@@ -167,7 +171,7 @@ local function world(now)
   w.store = store
   function w.daemon()
     return D.new({ store = store, reduce = reduce, ops = ops, rexapi = rexapi, clock = function() return w.now end,
-      log = function(t) w.log[#w.log + 1] = t end, me = { pid = 1, started = iso(w.now) } })
+      log = function(t) w.log[#w.log + 1] = t end, up = w.up_since, me = { pid = 1, started = iso(w.now) } })
   end
   function w.journal(run)
     local out = {}
@@ -207,6 +211,7 @@ for _, name in ipairs(lines_of(sh('cd "$1" && for d in */; do [ -f "$d/due.json"
   for i, case in ipairs(rex.json.decode(read(fixtures .. "/" .. name .. "/due.json"))) do
     cases = cases + 1
     local w = world(case.now)
+    w.up_since = case.up or 0 -- no `up` in a case: listening since long before
     local run, rex_state, block = nil, nil, nil
     for n = 1, case.after do
       local l = rex.json.decode(journal[n])
@@ -227,7 +232,7 @@ for _, name in ipairs(lines_of(sh('cd "$1" && for d in */; do [ -f "$d/due.json"
     end
     check(name .. " #" .. i .. ": lines", got, case.lines)
     local want = {}
-    for _, o in ipairs(case.ops) do want[#want + 1] = { op = o.op, msg = o.msg, run = run } end
+    for _, o in ipairs(case.ops) do want[#want + 1] = { op = o.op, msg = o.msg, force = o.force, run = run } end
     check(name .. " #" .. i .. ": ops", w.calls, want)
     check(name .. " #" .. i .. ": no errors", w.log, {})
   end
@@ -287,6 +292,8 @@ do
   w.now = w.now + 1 d:second()
   check("for five seconds is", w.types("r1"):match("harness_exited") ~= nil, true)
   w.now = w.now + 15 d:second()
+  check("not decided yet: the script has only just begun to listen", w.journal("r1")[#w.journal("r1")].to, nil)
+  w.now = w.now + 10 d:second()
   check("and the reducer has its say", w.journal("r1")[#w.journal("r1")].to, "gone")
 end
 
@@ -335,6 +342,22 @@ do
   check("and is tried again", #w.calls, 5)
   w.create("b1") w.now = w.now + 1 d:second()
   check("a run just created is its action's to start", #w.calls, 5)
+  w.create("c1", { queued = true }) w.locked = true w.now = w.now + 1 d:second()
+  check("not while another start holds the lock", #w.calls, 5)
+  w.locked = false w.now = w.now + 1 d:second()
+  check("one put in the queue starts with no wait", #w.calls, 6)
+end
+
+-- A task that will not leave: its process is ended, the kept tab stays.
+do
+  local w = world()
+  w.act = true
+  w.create("r1", { timeout_s = 60 }) w.start("r1") w.up("r1")
+  local d = w.daemon()
+  for _ = 1, 90 do w.now = w.now + 1 d:second() end
+  check("asked, then made to", w.calls, { { op = "exit", run = "r1" }, { op = "exit", run = "r1", force = true } })
+  check("and known to have left", w.types("r1"):match("exit_requested harness_exited") ~= nil, true)
+  check("wound up", w.open.r1, nil)
 end
 
 -- Drafts and failed ops.
@@ -520,7 +543,7 @@ do
   local port = tostring(20000 + os.time() % 20000)
   w.config.keep = { { name = "site", command = { "python3", "-m", "http.server", port, "--bind", "127.0.0.1" }, cwd = TMP, health = "http://127.0.0.1:" .. port .. "/" } }
   d:second()
-  rex.sleep(2)
+  until_(function() return sh('curl -s -m 1 -o /dev/null -w "%{http_code}" "$1" || true', w.config.keep[1].health) == "200" end)
   local p = d:running(w.root .. "/keep/site.pid")
   w.now = w.now + 30 d:second()
   check("well: left alone", d:running(w.root .. "/keep/site.pid"), p)

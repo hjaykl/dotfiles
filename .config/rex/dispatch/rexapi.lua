@@ -194,13 +194,9 @@ local function write(block, data)
 end
 
 -- One message into a harness's input box: a bracketed paste, so many lines are
--- one message, then Enter.
-function M.type(block, text)
-  local ok, err = write(block, "\27[200~" .. text .. "\27[201~")
-  if not ok then return nil, err end
-  pause(0.2)
-  return write(block, "\r")
-end
+-- one message, then Enter. In one write: a listening script killed between two
+-- would leave the text in the box unsent, a "draft" every later message waits for.
+function M.type(block, text) return write(block, "\27[200~" .. text .. "\27[201~\r") end
 
 local KEYS = { escape = "\27", enter = "\r", ["ctrl+c"] = "\3", ["ctrl+d"] = "\4" }
 
@@ -254,6 +250,24 @@ function M.at_shell(block)
   if p.child and p.child.pid == fg.pid then return true end
   local parent = p.ancestors and p.ancestors[1]
   return parent ~= nil and parent.name == "login"
+end
+
+-- End the program in front in the pane, and what it started with it, unless that
+-- is the pane's own shell. True once it is gone; only from a script (it waits).
+function M.kill(block)
+  if M.at_shell(block) then return true end
+  local fg = M.foreground(block)
+  if not fg or not fg.pid then return nil, "cannot tell what is running in " .. tostring(block) end
+  rex.exec({ "/bin/sh", "-c", [[
+    group=$(/bin/ps -o pgid= -p "$1" | /usr/bin/tr -d ' '); [ -n "$group" ] || exit 0
+    /bin/kill -TERM -- "-$group"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do /bin/sleep 0.2; /bin/kill -0 -- "-$group" 2>/dev/null || exit 0; done
+    /bin/kill -KILL -- "-$group"]], "sh", tostring(fg.pid) }, { timeout = 5 })
+  for _ = 1, 10 do
+    if M.at_shell(block) then return true end
+    rex.sleep(0.1)
+  end
+  return nil, "it is still running"
 end
 
 -- The harness's id for the conversation running in the pane, if the harness

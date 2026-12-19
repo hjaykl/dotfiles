@@ -68,6 +68,9 @@
     "exited_at": "2026-12-18T23:08:07Z",
     "idle_at": null,
     "background": 0,
-    "t0": "2026-12-18T23:07:49.400Z"
+    "t0": "2026-12-18T23:07:49.400Z",
+    "queued": false,
+    "lost": false,
+    "forced": false
   }
 }

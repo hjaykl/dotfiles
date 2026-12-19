@@ -2,11 +2,11 @@
 -- a stand-in harness. They open and close tabs and move that server's view, so
 -- they refuse to run anywhere else.
 --
---   test/stand-ins/l4.sh all <scratch>       both parts at once, a server each
+--   test/all.sh <scratch>               every Lua test, a server for each part
 --
 -- or, to look at the panes afterwards, one server kept running:
 --   test/stand-ins/l4.sh serve <scratch>     in a tab of its own
---   test/stand-ins/l4.sh test <scratch>      (part=start or part=run for half)
+--   test/stand-ins/l4.sh test <scratch> only=l4      (part=start or part=run for half)
 --
 -- Actions are called with rex.invoke, so they run in the server from the
 -- config it loaded (restart it, or reload its config, after a change). The
@@ -22,7 +22,8 @@ local store, reduce, rexapi = ops.store, ops.reduce, ops.rexapi
 -- Where to run. DISPATCH_TEST_ADAPTERS is only ever set for tests, and the
 -- server's state folder must be this script's, not the real one.
 if not os.getenv("DISPATCH_STATE") or not os.getenv("DISPATCH_CONFIG") or not os.getenv("DISPATCH_TEST_ADAPTERS") then
-  return "l4: skipped (needs the throwaway server: test/stand-ins/l4.sh)"
+  TEST.skip("l4: needs the throwaway server (test/all.sh)")
+  return
 end
 local info = rex.invoke("dispatch_info", {})
 if not info or info.state ~= store.root() then error("l4: this server is not the throwaway one; not running", 0) end
@@ -32,17 +33,10 @@ local HOME = os.getenv("HOME")
 local WORK = HOME .. "/work"
 local MINE = rex.session_id
 
--- Counts live in tables: after a pcall has caught an error, an assignment to a
--- plain upvalue is lost (see agents/test/run.lua).
-local failures, tally = {}, { passed = 0 }
+local failures = {} -- waits that ran out
+local count = check -- run.lua's
 local function show(v) return type(v) == "table" and rex.json.encode(v) or tostring(v) end
-local function check(name, got, want)
-  if show(got) == show(want) then
-    tally.passed = tally.passed + 1
-  else
-    failures[#failures + 1] = string.format("%s\n    want %s\n    got  %s", name, show(want), show(got))
-  end
-end
+local function check(name, got, want) return count("l4: " .. name, show(got), show(want)) end
 local function act(name, args)
   local r, err = rex.invoke(name, args or {})
   return r or { raised = tostring(err) }
@@ -69,6 +63,13 @@ local function wait_for(what, fn, seconds)
   end
   failures[#failures + 1] = "waited too long for " .. what
   return nil
+end
+-- The same command n times at once; what they all printed, a line each.
+local function sh_many(n, argv)
+  local dir = SCR .. "/many"
+  rex.exec({ "/bin/sh", "-c", [[rm -rf "$1"; mkdir "$1"; d=$1; n=$2; shift 2
+    i=0; while [ $i -lt $n ]; do i=$((i+1)); "$@" | tr -d '\n' >"$d/$i" & done; wait]], "sh", dir, tostring(n), unpack(argv) }, { timeout = 60 })
+  return rex.exec({ "/bin/sh", "-c", 'for f in "$1"/*; do cat "$f"; echo; done', "sh", dir }).stdout
 end
 local function until_state(run, state)
   return wait_for(run .. " to be " .. state, function()
@@ -231,6 +232,17 @@ if wanted("start") then -- starting, limits, reading
   store.append(busy.run, { src = "rex", type = "status", state = "working" })
   wait_for("the first turn", function() return line(busy.run, "turn_ended").type end)
   store.append(busy.run, { src = "ext", type = "status", state = "working" })
+  -- One whose tab is being opened has its place already; one in the queue has none.
+  config{ limits = { active = 2, per_owner = {}, per_session = 100 } }
+  for _, queued in ipairs{ false, true } do
+    local half = store.create{ kind = "task", harness = "fake", owner = "cli", cwd = WORK }
+    store.append(half, { src = "action", type = "created", kind = "task", harness = "fake", cwd = WORK, access = "read-only",
+      keep_tab = "never", queued = queued or nil })
+    check("limit: a start under way counts, a queued run does not", (ops.room{ owner = "cli" }), queued)
+    check("limit: but not against itself", (ops.room{ owner = "cli", run = half }), true)
+    store.append(half, { src = "action", type = "stop_requested" })
+  end
+  config{ limits = { active = 1, per_owner = {}, per_session = 100 } }
   local al = refused("at_limit: active", "dispatch_start", { cwd = WORK, prompt = "x", harness = "fake" }, "at_limit")
   check("at_limit: carries", { al.error.limit, al.error.active }, { "active", 1 })
   local tabs = rexapi.tabs(MINE)
@@ -245,6 +257,25 @@ if wanted("start") then -- starting, limits, reading
   config{ limits = { active = 50, per_owner = {}, per_session = made } }
   al = refused("at_limit: per_session", "dispatch_start", { cwd = WORK, prompt = "x", harness = "fake", session = "made" }, "at_limit")
   check("per_session: carries", { al.error.limit, al.error.active }, { "per_session", made })
+  -- Several at the same moment: the same key, then the last place.
+  local function at_once(...)
+    local out = sh_many(8, { os.getenv("REX_BIN") or "rex", "-S", os.getenv("REX_SERVER"), "--autostart=false", "do",
+      "dispatch_start", "--json", "harness=fake", "prompt=hello", "cwd=" .. WORK, "session=made", ... })
+    local runs, fresh, limited = {}, 0, 0
+    for l in out:gmatch("[^\n]+") do
+      local v = rex.json.decode(l) or {}
+      if v.run then runs[v.run] = true if not v.existing then fresh = fresh + 1 keep(v) end end
+      if v.error and v.error.code == "at_limit" then limited = limited + 1 end
+    end
+    local different = 0
+    for _ in pairs(runs) do different = different + 1 end
+    return { different = different, fresh = fresh, limited = limited }
+  end
+  config(roomy)
+  check("eight starts at once with one key: one run", at_once("key=together"), { different = 1, fresh = 1, limited = 0 })
+  config{ limits = { active = 50, per_owner = {}, per_session = #rexapi.blocks(new.session) + 1 } }
+  check("eight starts at once for one place: one run", at_once(), { different = 1, fresh = 1, limited = 7 })
+  check("and the lock is given back", store.exists(store.root() .. "/start.lock"), false)
   config(roomy)
   local place = ops.launch(q.run) -- what the listening script does when there is room
   check("queue: launched later", { place and store.block_run(place.block), line(q.run, "started").src }, { q.run, "daemon" })
@@ -262,7 +293,7 @@ if wanted("start") then -- starting, limits, reading
   local list = act("dispatch_list", { owner = "job:*" })
   check("list: by owner", #list.runs, 3)
   check("list: no messages or _", { list.runs[1].messages == nil, list.runs[1]._ == nil, list.runs[1].dir ~= nil }, { true, true, true })
-  check("list: state", #act("dispatch_list", { state = "stopped,failed" }).runs, 1)
+  check("list: state", #act("dispatch_list", { state = "stopped,failed" }).runs, 3)
   check("list: limit", #act("dispatch_list", { limit = 2 }).runs, 2)
   check("list: open", #act("dispatch_list", { state = "open" }).runs, #opened)
   refused("list: bad state", "dispatch_list", { state = "asleep" }, "bad_args")
@@ -404,6 +435,13 @@ if wanted("run") then -- messages, reporting, ending, adopting
   check("stop: one that will not leave is still stopped", act("dispatch_stop", { run = hang.run, close = true }), { state = "stopped" })
   check("stop: close is on the line", line(hang.run, "stop_requested").close, true)
 
+  -- And one that ignores the keys has its process ended; the tab is kept.
+  local deaf = keep(start{ prompt = "hang" })
+  until_state(deaf.run, "idle")
+  check("exit, force", ops.exit(deaf.run, true), true)
+  check("exit, force: the pane is at its shell", rexapi.at_shell(deaf.block), true)
+  check("exit, force: line", line(deaf.run, "exit_requested").force, true)
+
   refused("resume: still_alive", "dispatch_resume", { run = split.run }, "still_alive")
   refused("resume: no_such_run", "dispatch_resume", { run = "nope" }, "no_such_run")
   wait_for("the shell", function() return rexapi.at_shell(r.block) end)
@@ -494,8 +532,6 @@ for _, run in ipairs(opened) do
   if s.block and rexapi.exists(s.block) then rexapi.close(s.block) end
 end
 
-if #failures > 0 then
-  error("l4: " .. #failures .. " failed, " .. tally.passed .. " passed\n  " .. table.concat(failures, "\n  "), 0)
-end
+check("nothing was waited for too long", table.concat(failures, "; "), "")
 section("end")
-return "l4: " .. tally.passed .. " passed" .. (rex.args.times and ("\n  " .. table.concat(times, "\n  ")) or "")
+if rex.args.times then print(table.concat(times, "\n")) end

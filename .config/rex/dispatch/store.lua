@@ -313,6 +313,25 @@ function M.runs(opts)
   return out
 end
 
+-- ---- one start at a time ---------------------------------------------------
+
+-- Looking whether there is room (or whether a key was used) and taking the place are two steps, and
+-- actions and the listening script run side by side. The lock is an empty folder. An action is cut off
+-- at 30 s, so a lock older than 45 s belongs to nobody; find looks at its age and removes it in one go.
+-- True, or nil when it is still another's after `seconds`.
+function M.lock(seconds)
+  mkdir(M.root())
+  local r = rex.exec({ "/bin/sh", "-c", [[
+    n=0
+    until /bin/mkdir "$1" 2>/dev/null; do
+      n=$((n + 1)); [ $n -le "$2" ] || exit 1
+      /usr/bin/find "$1" -maxdepth 0 -mtime +45s -exec /bin/rmdir {} \; 2>/dev/null
+      /bin/sleep 0.1
+    done]], "sh", M.root() .. "/start.lock", tostring(seconds * 10) }, { timeout = seconds + 5 })
+  return r and r.ok or nil
+end
+function M.unlock() rex.exec({ "/bin/rmdir", M.root() .. "/start.lock" }, { timeout = 5 }) end
+
 -- ---- a run -----------------------------------------------------------------
 
 local SPEC_FIELDS = {

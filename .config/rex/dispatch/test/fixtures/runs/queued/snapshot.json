@@ -46,7 +46,7 @@
   "report": null,
   "undeclared": false,
   "cost": null,
-  "upto": 307,
+  "upto": 321,
   "lines": 1,
   "_": {
     "pending": 0,
@@ -63,6 +63,9 @@
     "exited_at": null,
     "idle_at": null,
     "background": 0,
-    "t0": null
+    "t0": null,
+    "queued": true,
+    "lost": false,
+    "forced": false
   }
 }

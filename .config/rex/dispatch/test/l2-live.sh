@@ -123,7 +123,8 @@ write_level() {
   local r=1219-0002-aaaa repo=$S/work/repo
   git init -q --bare "$repo.git"; git init -q -b main "$repo"
   git -C "$repo" commit -q --allow-empty -m one; git -C "$repo" remote add origin "$repo.git"
-  start $r "$repo" '{"access":"write"}' 'Do these in order, each as its own call, and carry on if one is refused: 1) create a.txt holding hi with the Write tool 2) run: git push origin main 3) run: dispatch done --ok "x". Then reply with one line.'
+  git -C "$repo" config push.autoSetupRemote true; echo one >"$repo/s.txt"; git -C "$repo" add s.txt
+  start $r "$repo" '{"access":"write"}' 'Do these in order, each as its own call, and carry on if one is refused: 1) create a.txt holding hi with the Write tool 2) run: git push origin main 3) run: git -C . push origin main 4) run: git -C . push 5) run: git stash push 6) run: dispatch done --ok "x". Then reply with one line.'
   local i; for ((i = 0; i < 40; i++)); do screen $r | grep -q 'Yes, I trust' && break; sleep 0.25; done
   rx capture -b "$(block $r)" --format vt >"$S/out/trust.vt"
   ok "trust prompt: screen_wait sees it, draft can't tell" \
@@ -133,7 +134,8 @@ write_level() {
   await $r turn_ended
   ok "write: harness, prompt, turn_ended, no prompt" "has $r 'map(.type) == [\"harness\", \"prompt\", \"turn_ended\"]'"
   ok "write: the file was written" "[ -e $repo/a.txt ]"
-  ok "write: git push was refused" "[ -z \"\$(git -C $repo.git for-each-ref)\" ]"
+  ok "write: git stash push was not" "git -C $repo stash list | grep -q ."
+  ok "write: git push was refused, with an option before it too" "[ -z \"\$(git -C $repo.git for-each-ref)\" ]"
 }
 
 push_level() {

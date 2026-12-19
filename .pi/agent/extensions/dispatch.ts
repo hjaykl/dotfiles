@@ -474,7 +474,6 @@ function handOver(pi: ExtensionAPI, ctx: ExtensionContext, run: Run, reason: str
     if (!file) return;
     const text = readFileSync(join(dir, file), "utf8");
     renameSync(join(dir, file), join(handed, file));
-    save(run, { lines: [{ type: "msg_typed", msg: file.slice(0, -3), how: "handed" }], files: {} });
     pi.sendUserMessage(text, { deliverAs: "steer" }); // deliverAs is ignored when idle
   };
   let timer: ReturnType<typeof setInterval> | undefined;

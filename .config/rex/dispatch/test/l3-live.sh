@@ -174,7 +174,8 @@ case_handed() {
   local before; before=$(count turn_ended)
   echo "  deliver (idle): $(deliver m-idl001 'Reply with exactly: IDLE')"
   wait_for turn_ended $((before + 1)) 60 && check "an idle pi takes it as a turn" test "$(cat "$DIR/answer.md")" = IDLE
-  check "msg_typed, how handed, twice" test "$(grep -c '"how":"handed"' "$DIR/events.jsonl")" = 2
+  check "both were picked up" test "$(ls "$DIR/handoff/handed" | wc -l | tr -d ' ')" = 2
+  check "msg_typed is the dispatcher's to write" test "$(count msg_typed)" = 0
   show
 }
 case_resume() {
@@ -217,8 +218,8 @@ case_retry() { # a gateway that refuses connections: every request fails and pi 
   wait_for error 1 30 || return
   deliver m-ret001 "Reply with exactly: Y" >/dev/null
   wait_for error 4 60 && ok "a turn that fails and retries: one error per try"
-  check "a message is held while it retries" test "$(count msg_typed)" = 0
-  wait_for msg_typed 1 40 && ok "and handed over 30 s after the last try"
+  check "a message is held while it retries" test "$(count prompt)" = 1
+  wait_for prompt 2 40 && ok "and handed over 30 s after the last try"
   sleep 3; show; grep -E '"(error|working)"' "$DIR/events.jsonl" | cut -c1-260 | sed 's/^/  | /'
 }
 case_draft() {

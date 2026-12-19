@@ -32,7 +32,7 @@ local function again(snap) return TEST.decode(store.encode(snap, reduce.FIELDS))
 -- ---- 1 to 4: the runs ------------------------------------------------------
 
 local names = TEST.json(RUNS .. "index.json")
-check("all the run fixtures are here", #names, 39)
+check("all the run fixtures are here", #names, 43)
 
 for _, name in ipairs(names) do
   local dir = RUNS .. name .. "/"
@@ -50,7 +50,7 @@ for _, name in ipairs(names) do
     snap = reduce.fold(snap, line)
     for _, s in ipairs{ snap, again(snap) } do
       for _, c in ipairs(due[i] or {}) do
-        local got = reduce.due(s, c.now)
+        local got = reduce.due(s, c.now, c.up)
         local what = name .. " due after " .. i .. " at " .. c.now
         check(what .. ", lines", got.lines, c.lines)
         check(what .. ", ops", got.ops, c.ops)

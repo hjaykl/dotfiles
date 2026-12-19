@@ -1,7 +1,7 @@
 -- The pi adapter, and the pure half of its reporter (~/.pi/agent/extensions/
 -- dispatch.ts), with no pi running. The live checks are in l3-live.sh.
 --
---   rex do test/l3.lua        (any server: it only needs rex.exec and rex.json)
+--   rex do test/run.lua only=l3        (any server: it only needs rex.exec and rex.json)
 --
 -- DISPATCH_CONTRACTS names the contracts folder, DISPATCH_BUN the bun to use.
 
@@ -9,23 +9,14 @@
 
 local HERE = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)/[^/]*$")
 local ROOT = HERE .. "/../../../.."
-local APP = os.getenv("HOME") .. "/Dev/dispatch"
-local CONTRACTS = os.getenv("DISPATCH_CONTRACTS") or (APP .. "/contracts")
+local CONTRACTS = os.getenv("DISPATCH_CONTRACTS") or (os.getenv("HOME") .. "/Dev/dispatch/contracts")
+local APP = CONTRACTS .. "/.."
 local BUN = os.getenv("DISPATCH_BUN") or (APP .. "/node_modules/.bin/bun")
 local pi = dofile(HERE .. "/../adapters/pi.lua")
 
-local passed, failures = 0, {}
 local function show(v) return type(v) == "table" and rex.json.encode(v) or tostring(v) end
-local function same(a, b)
-  if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-  for k, v in pairs(a) do if not same(v, b[k]) then return false end end
-  for k in pairs(b) do if a[k] == nil then return false end end
-  return true
-end
-local function check(name, got, want)
-  if same(got, want) then passed = passed + 1
-  else failures[#failures + 1] = name .. "\n    want " .. show(want) .. "\n    got  " .. show(got) end
-end
+local count = check -- run.lua's
+local function check(name, got, want) return count("l3: " .. name, got, want) end
 local function write(path, text)
   local f = assert(io.open(path, "w"))
   f:write(text)
@@ -193,12 +184,10 @@ console.log(JSON.stringify({ passed, failed }));
 local r, err = rex.exec({ BUN, TMP .. "/reporter.ts", ROOT .. "/.pi/agent/extensions/dispatch.ts", CONTRACTS, APP, TMP }, { timeout = 60 })
 local ok, said = pcall(function() return rex.json.decode(r.stdout) end)
 if ok and said and said.passed then
-  passed = passed + said.passed
-  for _, f in ipairs(said.failed) do failures[#failures + 1] = f end
+  for _ = 1, said.passed do check("reporter", true, true) end
+  for _, f in ipairs(said.failed) do check("reporter", f, "a pass") end
 else
-  failures[#failures + 1] = "the reporter's checks did not run: " .. tostring(err or (r and r.stderr))
+  check("the reporter's checks ran", tostring(err or (r and r.stderr)), "a pass")
 end
 
 if TMP:match("^/tmp/dispatch%-l3%.%w+$") then rex.exec({ "rm", "-rf", TMP }) end
-print(string.format("l3: %d passed, %d failed", passed, #failures))
-if #failures > 0 then error(table.concat(failures, "\n"), 0) end

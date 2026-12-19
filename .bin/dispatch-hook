@@ -9,6 +9,10 @@
 exec >/dev/null 2>&1
 trap 'exit 0' EXIT
 
+# A `claude -p` (or an SDK program) started by a run's own agent inherits
+# DISPATCH_RUN; only the Claude in the pane is the run.
+case ${CLAUDE_CODE_ENTRYPOINT-} in sdk-*) exit 0 ;; esac
+
 state=${DISPATCH_STATE:-$HOME/.local/state/dispatch}
 
 # ---- which run: DISPATCH_RUN, else the pane's, else none -------------------

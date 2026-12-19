@@ -21,9 +21,11 @@ local M = {
 -- dontAsk refuses what is not allowed without prompting, so a read-only run
 -- can't hang on a question.
 local MODE = { ["read-only"] = "dontAsk", write = "auto", ["write+push"] = "auto" }
+-- "git -*": an option before the word push (git -C . push). Not "git *", which
+-- would refuse `git stash push` and a commit whose message has the word in it.
 local DENY = {
-  ["read-only"] = { "Edit", "Write", "NotebookEdit", "Bash(git push *)" },
-  write = { "Bash(git push *)", "Bash(gh pr merge *)" },
+  ["read-only"] = { "Edit", "Write", "NotebookEdit", "Bash(git push *)", "Bash(git -* push *)" },
+  write = { "Bash(git push *)", "Bash(git -* push *)", "Bash(gh pr merge *)" },
 }
 
 local function settings_path(dir) return dir .. "/claude-settings.json" end

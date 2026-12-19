@@ -43,7 +43,7 @@ sub draw {
 sub accept_message {
   my ($text) = @_;
   $count++;
-  if ($dir) { open(my $o, ">", "$dir/received/$count"); print $o $text; close $o }
+  if ($dir) { open(my $o, ">", "$dir/received/.new"); print $o $text; close $o; rename "$dir/received/.new", "$dir/received/$count" }
   (my $norm = $text) =~ s/\r\n?/\n/g; $norm =~ s/^[ \t\n]+|[ \t\n]+$//g;
   report("prompt", hash => substr(sha256_hex($norm), 0, 16));
   status("working");
