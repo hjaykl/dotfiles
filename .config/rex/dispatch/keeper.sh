@@ -35,6 +35,8 @@ is() { [ -n "$1" ] && ps -o command= -p "$1" 2>/dev/null | grep -q "$2"; }
 
 mine() { [ "$(cat "$lock/pid" 2>/dev/null)" = "$$" ]; }
 
+drop() { rm -f "$1/pid" "$1/script"; rmdir "$1"; }
+
 take_lock() {
   if ! mkdir "$lock" 2>/dev/null; then
     held=$(cat "$lock/pid" 2>/dev/null)
@@ -45,7 +47,7 @@ take_lock() {
     # Its script may have outlived it. Ending it is safe at any line.
     script=$(cat "$lock/script" 2>/dev/null)
     is "$script" daemon.lua && kill -9 "$script"
-    mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$"
+    mv "$lock" "$lock.stale.$$" 2>/dev/null && drop "$lock.stale.$$"
     mkdir "$lock" 2>/dev/null || return 1
   fi
   echo $$ >"$lock/pid"
@@ -54,7 +56,7 @@ take_lock() {
   mine
 }
 
-release() { mine && rm -rf "$lock"; }
+release() { mine && drop "$lock"; }
 
 # Wait for the server first and take the lock second. The other way round, a
 # keeper that a restarted server starts could meet the lock of the old one just

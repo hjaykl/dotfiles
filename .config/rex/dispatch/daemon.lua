@@ -67,31 +67,12 @@ end
 
 -- Files ---------------------------------------------------------------------
 
--- The whole lines of a run's journal from byte `from`: { { line, at }, … } and
--- the byte after the last. store.lines does not say where each line starts, and
--- the stream needs that (`at`).
-function D:read(run, from)
-  local f = io.open(self.store.path(run, "events.jsonl"), "rb")
-  if not f then return {}, from end
-  if f:seek("end") <= from then f:close() return {}, from end
-  f:seek("set", from)
-  local text = f:read("*a") or ""
-  f:close()
-  local out, pos = {}, 1
-  while true do
-    local nl = text:find("\n", pos, true)
-    if not nl then break end -- a last line without its newline is left for later
-    local line = rex.json.decode(text:sub(pos, nl - 1))
-    if type(line) == "table" then out[#out + 1] = { line = line, at = from + pos - 1 } end
-    pos = nl + 1
-  end
-  return out, from + pos - 1
-end
-
 function D:load(run)
   local r = self.runs[run]
   if r then return r end
   local snap = self.store.read_json(self.store.path(run, "state.json"))
+  -- One this code can't carry on from is no loss: the journal has everything.
+  if snap and not (snap.api == 1 and snap._ and snap.messages and snap.upto) then snap = nil end
   r = {
     run = run, snap = snap, upto = snap and snap.upto or 0,
     saved = snap and snap.lines or 0, -- lines covered by the state.json on disk
@@ -106,8 +87,8 @@ function D:load(run)
   end
   if snap and snap.state == "waiting" then
     -- Who said so is not in the snapshot; the journal has it.
-    for _, e in ipairs((self:read(run, 0))) do
-      if e.line.type == "waiting" then r.screen = e.line.src == "screen" end
+    for _, l in ipairs((self.store.lines(run, 0))) do
+      if l.type == "waiting" then r.screen = l.src == "screen" end
     end
   end
   self.runs[run] = r
@@ -116,11 +97,11 @@ end
 
 -- Fold whatever the journal has beyond what was read.
 function D:catch_up(r)
-  local entries, upto = self:read(r.run, r.upto)
-  for _, e in ipairs(entries) do
-    local l, was = e.line, r.snap and r.snap.state
+  local lines, upto, starts = self.store.lines(r.run, r.upto)
+  for i, l in ipairs(lines) do
+    local was = r.snap and r.snap.state
     r.snap = self.reduce.fold(r.snap, l)
-    r.unstreamed[#r.unstreamed + 1] = e
+    r.unstreamed[#r.unstreamed + 1] = { line = l, at = starts[i] }
     if l.type == "state" then
       r.state, r.reason = l.to, l.reason
     elseif l.type == "msg_delivered" then
@@ -134,14 +115,14 @@ function D:catch_up(r)
     r.snap.upto = upto
     if r.snap.state ~= "waiting" then r.screen = false end
   end
-  return #entries
+  return #lines
 end
 
 -- Append, then read it back: another writer's line may have got in before it,
 -- and the order in the file is the order that counts.
 function D:append(r, src, line)
   line.src = src
-  self.store.append(r.run, line)
+  assert(self.store.append(r.run, line))
   self:catch_up(r)
 end
 
@@ -297,7 +278,7 @@ function D:save(r)
   if r.snap.lines == r.saved then return end
   for _, e in ipairs(r.unstreamed) do self.store.stream(e.line, e.at) end
   r.unstreamed = {}
-  self.store.save(r.run, r.snap)
+  assert(self.store.save(r.run, r.snap))
   r.saved = r.snap.lines
 end
 

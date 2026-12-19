@@ -1,37 +1,24 @@
 -- The listening script's pass, its beats and its keeper, with stand-ins for Rex
--- and for ops.lua and a clock the test moves. Needs reduce.lua (L1); the store
--- here is a stand-in too, so that the lines it writes carry the test's time.
---   rex do test/l5.lua      (any server: nothing here opens or reads a pane)
---   DISPATCH_MODULES=<dir>  where reduce.lua is, when it is not beside daemon.lua
---   DISPATCH_CONTRACTS=<dir>  the fixtures, when they are not in test/fixtures
+-- and for ops.lua and a clock the test moves. reduce.lua is the real one; the
+-- store is a stand-in, so that the lines it writes carry the test's time. Opens
+-- and reads no pane, but does start (and end) processes of its own.
+--   rex do test/run.lua only=l5
 
 ---@diagnostic disable: undefined-global
 
-local HERE = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)/[^/]*$")
-local CODE = HERE .. "/.."
-local reduce = dofile((os.getenv("DISPATCH_MODULES") or CODE) .. "/reduce.lua")
+local CODE = TEST.here .. "/.."
+local reduce = dofile(CODE .. "/reduce.lua")
 DISPATCH_DAEMON_TEST = true
 local D = dofile(CODE .. "/daemon.lua")
 DISPATCH_DAEMON_TEST = nil
 
-local tally, failures = { passed = 0, dirs = 0 }, {}
-local function show(v) return type(v) == "table" and rex.json.encode(v) or tostring(v) end
-local function same(a, b)
-  if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-  for k, v in pairs(a) do if not same(v, b[k]) then return false end end
-  for k in pairs(b) do if a[k] == nil then return false end end
-  return true
-end
-local function check(name, got, want)
-  if same(got, want) then tally.passed = tally.passed + 1
-  else failures[#failures + 1] = name .. "\n    want " .. show(want) .. "\n    got  " .. show(got) end
-end
+local tally = { dirs = 0 }
 
 local function sh(script, ...)
   local r = assert(rex.exec({ "/bin/sh", "-c", script, "sh", ... }, { timeout = 60 }))
   return (r.stdout:gsub("%s+$", "")), r
 end
-local TMP = sh('mktemp -d "${TMPDIR:-/tmp}/dispatch-l5.XXXXXX"')
+local TMP = sh('mktemp -d /tmp/dispatch-l5.XXXXXX')
 
 local function read(path)
   local f = io.open(path, "rb")
@@ -97,11 +84,20 @@ local function world(now)
     w.trap("appended " .. line.type)
     return line
   end
+  function store.lines(run, from)
+    local lines, starts, at = {}, {}, from
+    for l in (read(store.path(run, "events.jsonl")) or ""):sub(from + 1):gmatch("[^\n]*\n") do
+      lines[#lines + 1], starts[#starts + 1] = rex.json.decode(l), at
+      at = at + #l
+    end
+    return lines, at, starts
+  end
   function store.save(run, snap)
     w.trap("save")
     w.saves = w.saves + 1
     write(store.path(run, "state.json"), rex.json.encode(snap))
     w.trap("saved")
+    return true
   end
   function store.stream(line, at)
     w.trap("stream")
@@ -202,14 +198,8 @@ end
 
 local NOTICE = { state = true, msg_delivered = true, note = true }
 
-local function mark(what) if rex.args.times then print(os.date("%H:%M:%S ") .. what) end end
-mark("fixtures")
-
 -- 1. Every fixture: exactly the lines and the ops of due.json.
-local fixtures = HERE .. "/fixtures/runs"
-if not read(fixtures .. "/index.json") then
-  fixtures = (os.getenv("DISPATCH_CONTRACTS") or os.getenv("HOME") .. "/Dev/dispatch/contracts") .. "/fixtures/runs"
-end
+local fixtures = TEST.fixtures .. "/runs"
 local cases = 0
 for _, name in ipairs(lines_of(sh('cd "$1" && for d in */; do [ -f "$d/due.json" ] && echo "${d%/}"; done', fixtures))) do
   local journal = lines_of(read(fixtures .. "/" .. name .. "/journal.jsonl"))
@@ -243,7 +233,6 @@ for _, name in ipairs(lines_of(sh('cd "$1" && for d in */; do [ -f "$d/due.json"
 end
 check("fixtures found", cases > 60, true)
 
-mark("events")
 -- 2. Rex's events.
 do
   local w = world()
@@ -367,7 +356,6 @@ do
   check("a resume that fails backs off", #w.calls, 3)
 end
 
-mark("kills")
 -- Killed at every step of a run, a fresh script carries on: the message is typed
 -- once, the run ends, and the stream misses nothing.
 do
@@ -437,7 +425,6 @@ do
   check("kill points tried", k > 20 and k <= 200, true)
 end
 
-mark("keeper")
 -- 6. The keeper, with a stand-in rex command: `whoami` answers while `up` exists,
 -- `do` notes itself and stays.
 do
@@ -477,7 +464,6 @@ exec perl -e '$0 = "rex do daemon.lua"; sleep 60'
   check("and starts nothing", #scripts(), 3)
 end
 
-mark("kept")
 -- 7. Kept programs: real processes, the test's clock.
 do
   local w = world()
@@ -529,7 +515,6 @@ do
   if q then sh("kill -9 " .. q) end
 end
 
-mark("tick")
 -- 8. The tick.
 do
   local w = world(1797584430)
@@ -559,7 +544,6 @@ do
   check("not when it is turned off", ran(), 3)
 end
 
-mark("beat")
 -- 14. The heartbeat's five seconds.
 do
   local w = world()
@@ -569,7 +553,4 @@ do
   check("with who it is", { w.beats[1].pid, w.beats[1].api }, { 1, 1 })
 end
 
-sh('case "$1" in */dispatch-l5.*) rm -rf "$1" ;; esac', TMP)
-print(string.format("l5: %d passed, %d failed (%d fixture cases)", tally.passed, #failures, cases))
-if #failures > 0 then error(table.concat(failures, "\n"), 0) end
-return nil
+sh('case "$1" in */dispatch-l5.*) rm -rf -- "${1:?}" ;; esac', TMP)
