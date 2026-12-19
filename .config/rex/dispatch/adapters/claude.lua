@@ -116,8 +116,14 @@ end
 
 -- ---- leaving, and the screen -----------------------------------------------
 
+-- Ctrl+C: stops the turn, refuses an open prompt, clears a draft, and twice
+-- at an empty box leaves; spare ones do nothing at the shell. Not Escape and
+-- "/exit": "/exit" joins a draft and is sent as a message, it stops at a menu
+-- while something runs in the background, and without the waits (an action
+-- can't wait) its Enter approved the permission prompt that was open.
 function M.exit_keys(_)
-  return { { key = "escape" }, { wait = 0.5 }, { text = "/exit" }, { wait = 0.3 }, { key = "enter" } }
+  local key, wait = { key = "ctrl+c" }, { wait = 0.4 }
+  return { key, wait, key, wait, key, wait, key }
 end
 
 -- The prompt box is what is between the last two rules on the screen. Without
@@ -133,7 +139,18 @@ function M.draft(vt)
   return lib.prompt_box_text(vt)
 end
 
-function M.screen_wait(vt) return nil end
+-- "Trust this folder?" comes before Claude Code has started, so no hook fires.
+-- Its selected answer is "No, exit": a bare Enter closes it.
+function M.screen_wait(vt)
+  -- It writes its spaces as "cursor right", which visible_text leaves out.
+  local spaced = (vt or ""):gsub("\27%[(%d*)C", function(n) return (" "):rep(tonumber(n) or 1) end)
+  local text = lib.visible_text(spaced)
+  -- The folder is the next paragraph, over several rows when it is long.
+  local folder = text:match("Trust this folder%?%s*\n%s*\n%s*(.-)%s*\n%s*\n")
+  if not folder or not text:find("Yes, I trust this folder", 1, true) then return nil end
+  folder = folder:gsub("\n%s*", "")
+  return "trust", "Trust this folder? " .. folder
+end
 
 -- ---- the answer, when no hook gave one -------------------------------------
 

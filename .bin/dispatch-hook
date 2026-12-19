@@ -50,9 +50,15 @@ out=$(printf '%s' "$json" | jq -r --arg run "$run" '
   | ({
       SessionStart: { type: "harness", conversation: .session_id, transcript: .transcript_path,
         model, source: (.source // "startup"), cwd },
-      UserPromptSubmit: { type: "prompt", bytes: (.prompt // "" | size), preview: (.prompt // "" | preview(120)) },
-      PermissionRequest: { type: "waiting", kind: "permission",
-        text: ("\(.tool_name): \(what)" | preview(200)), via: "request" },
+      # When something left in the background finishes, Claude Code starts a turn
+      # by itself with this text as its prompt. Nobody sent it: a turn, no message.
+      UserPromptSubmit: (if .prompt // "" | tostring | startswith("<task-notification>") then { type: "working" }
+        else { type: "prompt", bytes: (.prompt // "" | size), preview: (.prompt // "" | preview(120)) } end),
+      # The agent asking something comes as a request for this tool.
+      PermissionRequest: (if .tool_name == "AskUserQuestion"
+        then { type: "waiting", kind: "question", text: ([.tool_input.questions[]?.question] | join(" / ") | preview(200)) }
+        else { type: "waiting", kind: "permission", text: ("\(.tool_name): \(what)" | preview(200)) } end
+        + { via: "request" }),
       Notification: (if .notification_type == "permission_prompt"
         then { type: "waiting", kind: "permission", text: (.message // "" | preview(200)), via: "notification" }
         else null end),
@@ -95,14 +101,14 @@ printf '%s' "$json" >"$tmp" && mv -f "$tmp" "$dir/hook/$seq-$event.json"
 
 [ -n "$line" ] || exit 0
 
-case $event in
-SessionStart)
+case $event:$line in
+SessionStart:*)
   printf '%s\n' "$conversation" >"$tmp" && mv -f "$tmp" "$dir/conversation"
   ;;
-Stop)
+Stop:*)
   printf '%s' "$json" | jq -j '.last_assistant_message // ""' >"$tmp" && mv -f "$tmp" "$dir/answer.md"
   ;;
-UserPromptSubmit)
+UserPromptSubmit:*'"type":"prompt"'*)
   # files.md: CRLF and CR to LF, then blanks off both ends, then SHA-256.
   hash=$(printf '%s' "$json" | jq -j '
     def blank: . == 32 or . == 9 or . == 10;

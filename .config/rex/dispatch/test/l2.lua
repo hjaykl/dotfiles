@@ -132,6 +132,19 @@ for i, v in ipairs(vectors) do
   check("text vector " .. i, { line.hash, line.bytes, line.preview }, { v.hash, v.bytes, v.preview })
 end
 
+-- Seen live and in no fixture (test/l2-live.sh): a question, and the turn that
+-- starts by itself when something in the background finishes.
+do
+  local root, dir = state_with_run()
+  hook(root, { run = RUN }, { hook_event_name = "PermissionRequest", session_id = "s", tool_name = "AskUserQuestion",
+    tool_input = { questions = { { question = "Tea or coffee?", header = "Drink" } } } })
+  hook(root, { run = RUN }, { hook_event_name = "UserPromptSubmit", session_id = "s",
+    prompt = "<task-notification>\n<status>completed</status>\n</task-notification>" })
+  local got = lines(dir)
+  check("a question", strip(got[1]), { type = "waiting", kind = "question", text = "Tea or coffee?", via = "request" })
+  check("a background task's turn", strip(got[2]), { type = "working" })
+end
+
 -- ---- 2. which run ------------------------------------------------------------
 
 local BLOCK = "01a28b66-6b69-75b8-9446-d9fa4f341403"
@@ -279,11 +292,25 @@ end
 check("detect", { claude.detect{ argv0 = "/x/bin/claude", name = "2.1.353" }, claude.detect{ argv0 = "-zsh", name = "zsh" },
   claude.detect(nil) }, { true, false, false })
 
+for _, k in ipairs(claude.exit_keys{}) do -- nothing that could answer a prompt
+  check("exit keys", k.key == "ctrl+c" or k.wait ~= nil, true)
+end
+
 local AGENTS = HERE .. "/../../agents/test/fixtures/"
 check("draft: an empty box", claude.draft(read(AGENTS .. "claude-empty.vt")), "")
 check("draft: a draft", claude.draft(read(AGENTS .. "claude-draft.vt")), read(AGENTS .. "claude-draft.expected"))
 check("draft: a shell", claude.draft(read(AGENTS .. "shell.vt")), nil)
 check("draft: no screen", claude.draft(nil), nil)
+
+local RULE = ("─"):rep(80)
+-- As captured: a space is written as "cursor right", and a long path wraps.
+local TRUST = "~ $ claude\n" .. RULE .. "\n\27[1CTrust\27[1Cthis\27[1Cfolder?\r\n\r\n\27[1C\27[1m/tmp/some\27[1Crep\r\n"
+  .. "\27[1Co\27[0m\r\n\r\n Files here can run code without asking."
+  .. " Learn more\n\n ❯ No, exit\n   Yes,\27[1CI\27[1Ctrust this folder\n\n enter to confirm · esc to cancel\n"
+check("trust prompt", { claude.screen_wait(TRUST) }, { "trust", "Trust this folder? /tmp/some repo" })
+check("trust prompt: no draft to read", claude.draft(TRUST), nil)
+check("no trust prompt", { claude.screen_wait(read(AGENTS .. "claude-empty.vt")) }, {})
+check("no trust prompt on no screen", { claude.screen_wait(nil) }, {})
 
 do
   local t = TMP .. "/transcript.jsonl"
