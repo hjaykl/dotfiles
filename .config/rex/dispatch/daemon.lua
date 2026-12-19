@@ -221,7 +221,11 @@ end
 
 function OPS.resume(self, r, op) return self.ops.resume(r.run, { msg = op.msg }) end
 function OPS.exit(self, r) return self.ops.exit(r.run) end
-function OPS.close(self, r) return self.ops.close(r.run) end
+function OPS.close(self, r)
+  local closed, code, message = self.ops.close(r.run)
+  if closed == nil then return nil, code, message end
+  return true -- false: it was closed already
+end
 
 -- Run fn unless it failed a moment ago. A failed resume or launch may have opened
 -- a tab, so it must not be tried every second.
