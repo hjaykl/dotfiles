@@ -1,0 +1,16 @@
+{
+  "run": "1218-0900-blk1",
+  "state": "done",
+  "reason": null,
+  "outcome": null,
+  "summary": "Done, and the disk is fine.",
+  "undeclared": false,
+  "answer_file": "answer.md",
+  "started": "2026-12-18T09:00:00.200Z",
+  "ended": "2026-12-18T09:14:23.100Z",
+  "seconds": 863,
+  "turns": 1,
+  "cost": null,
+  "conversation": "9b2c1f00-0000-4000-8000-000000000001",
+  "transcript": "/Users/me/.claude/projects/-tmp-probe-work/9b2c1f00.jsonl"
+}

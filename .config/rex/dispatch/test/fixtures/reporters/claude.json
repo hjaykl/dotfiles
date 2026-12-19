@@ -1,0 +1,1047 @@
+[
+  {
+    "n": 0,
+    "name": "cc1 SessionStart",
+    "env": {
+      "DISPATCH_RUN": "cc1",
+      "REX_BLOCK": "block:01a28b66-6b69-75b8-9446-d9fa4f341403"
+    },
+    "stdin": {
+      "session_id": "3b3af4be-587a-4474-90f6-f63d359c0daf",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc1/3b3af4be-587a-4474-90f6-f63d359c0daf.jsonl",
+      "cwd": "/tmp/probe/cc1",
+      "scratchpad_dir": "/tmp/scratch",
+      "hook_event_name": "SessionStart",
+      "source": "startup",
+      "model": "claude-haiku-5-5"
+    },
+    "lines": [
+      {
+        "type": "harness",
+        "conversation": "3b3af4be-587a-4474-90f6-f63d359c0daf",
+        "transcript": "/Users/me/.claude/projects/-tmp-probe-cc1/3b3af4be-587a-4474-90f6-f63d359c0daf.jsonl",
+        "model": "claude-haiku-5-5",
+        "source": "startup",
+        "cwd": "/tmp/probe/cc1"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 1,
+    "name": "cc1 UserPromptSubmit",
+    "env": {
+      "DISPATCH_RUN": "cc1",
+      "REX_BLOCK": "block:01a28b66-6b69-75b8-9446-d9fa4f341403"
+    },
+    "stdin": {
+      "session_id": "3b3af4be-587a-4474-90f6-f63d359c0daf",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc1/3b3af4be-587a-4474-90f6-f63d359c0daf.jsonl",
+      "cwd": "/tmp/probe/cc1",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "49e783b6-fdc4-4f0a-989f-f75989acecd3",
+      "permission_mode": "auto",
+      "hook_event_name": "UserPromptSubmit",
+      "prompt": "Reply with exactly: PONG"
+    },
+    "lines": [
+      {
+        "type": "prompt",
+        "hash": "0fb5aed1b51b28b0",
+        "bytes": 24,
+        "preview": "Reply with exactly: PONG"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 2,
+    "name": "cc1 Stop",
+    "env": {
+      "DISPATCH_RUN": "cc1",
+      "REX_BLOCK": "block:01a28b66-6b69-75b8-9446-d9fa4f341403"
+    },
+    "stdin": {
+      "session_id": "3b3af4be-587a-4474-90f6-f63d359c0daf",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc1/3b3af4be-587a-4474-90f6-f63d359c0daf.jsonl",
+      "cwd": "/tmp/probe/cc1",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "49e783b6-fdc4-4f0a-989f-f75989acecd3",
+      "permission_mode": "auto",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "Stop",
+      "stop_hook_active": false,
+      "last_assistant_message": "PONG",
+      "background_tasks": [],
+      "session_crons": []
+    },
+    "lines": [
+      {
+        "type": "turn_ended",
+        "answer": "answer.md",
+        "bytes": 4,
+        "preview": "PONG",
+        "background": 0
+      }
+    ],
+    "files": {
+      "answer.md": "PONG"
+    }
+  },
+  {
+    "n": 3,
+    "name": "cc2 SessionStart",
+    "env": {
+      "DISPATCH_RUN": "cc2",
+      "REX_BLOCK": "block:01a28b67-53ae-774b-afab-c8e8277495b3"
+    },
+    "stdin": {
+      "session_id": "b49474ad-da78-40b0-b185-99e98f945269",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+      "cwd": "/tmp/probe/cc2",
+      "scratchpad_dir": "/tmp/scratch",
+      "hook_event_name": "SessionStart",
+      "source": "startup",
+      "model": "claude-haiku-5-5"
+    },
+    "lines": [
+      {
+        "type": "harness",
+        "conversation": "b49474ad-da78-40b0-b185-99e98f945269",
+        "transcript": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+        "model": "claude-haiku-5-5",
+        "source": "startup",
+        "cwd": "/tmp/probe/cc2"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 4,
+    "name": "cc3 SessionStart",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "hook_event_name": "SessionStart",
+      "source": "startup",
+      "model": "claude-haiku-5-5"
+    },
+    "lines": [
+      {
+        "type": "harness",
+        "conversation": "ad15cb08-d83a-4d19-b792-18596650f260",
+        "transcript": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+        "model": "claude-haiku-5-5",
+        "source": "startup",
+        "cwd": "/tmp/probe/cc3"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 5,
+    "name": "cc3 UserPromptSubmit",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "78fb1345-6811-4544-b5e2-e057040e444c",
+      "permission_mode": "default",
+      "hook_event_name": "UserPromptSubmit",
+      "prompt": "Run exactly this shell command: touch b.txt   Then reply DONE."
+    },
+    "lines": [
+      {
+        "type": "prompt",
+        "hash": "8a138a216dfeb10c",
+        "bytes": 62,
+        "preview": "Run exactly this shell command: touch b.txt Then reply DONE."
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 6,
+    "name": "cc2 UserPromptSubmit",
+    "env": {
+      "DISPATCH_RUN": "cc2",
+      "REX_BLOCK": "block:01a28b67-53ae-774b-afab-c8e8277495b3"
+    },
+    "stdin": {
+      "session_id": "b49474ad-da78-40b0-b185-99e98f945269",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+      "cwd": "/tmp/probe/cc2",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "d7d268a4-93a2-48f3-af98-8512f4c5e65e",
+      "permission_mode": "dontAsk",
+      "hook_event_name": "UserPromptSubmit",
+      "prompt": "First run: ls. Then try to create a file a.txt containing hi (try the Write tool, and if refused try the shell). Then reply with one line saying what happened."
+    },
+    "lines": [
+      {
+        "type": "prompt",
+        "hash": "c505db26dfe05bae",
+        "bytes": 159,
+        "preview": "First run: ls. Then try to create a file a.txt containing hi (try the Write tool, and if refused try the shell). Then re"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 7,
+    "name": "cc3 PreToolUse",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "78fb1345-6811-4544-b5e2-e057040e444c",
+      "permission_mode": "default",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PreToolUse",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "touch b.txt",
+        "description": "Create empty file b.txt"
+      },
+      "tool_use_id": "toolu_01W3zWfSTtFwEjybV2ng2k3c"
+    },
+    "lines": [],
+    "files": {}
+  },
+  {
+    "n": 8,
+    "name": "cc3 PermissionRequest",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "78fb1345-6811-4544-b5e2-e057040e444c",
+      "permission_mode": "default",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PermissionRequest",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "touch b.txt",
+        "description": "Create empty file b.txt"
+      },
+      "permission_suggestions": [
+        {
+          "type": "addDirectories",
+          "directories": [
+            "/tmp/probe/cc3"
+          ],
+          "destination": "session"
+        },
+        {
+          "type": "setMode",
+          "mode": "acceptEdits",
+          "destination": "session"
+        }
+      ]
+    },
+    "lines": [
+      {
+        "type": "waiting",
+        "kind": "permission",
+        "text": "Bash: touch b.txt",
+        "via": "request"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 9,
+    "name": "cc1 Notification",
+    "env": {
+      "DISPATCH_RUN": "cc1",
+      "REX_BLOCK": "block:01a28b66-6b69-75b8-9446-d9fa4f341403"
+    },
+    "stdin": {
+      "session_id": "3b3af4be-587a-4474-90f6-f63d359c0daf",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc1/3b3af4be-587a-4474-90f6-f63d359c0daf.jsonl",
+      "cwd": "/tmp/probe/cc1",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "49e783b6-fdc4-4f0a-989f-f75989acecd3",
+      "hook_event_name": "Notification",
+      "message": "Claude is waiting for your input",
+      "notification_type": "idle_prompt"
+    },
+    "lines": [],
+    "files": {}
+  },
+  {
+    "n": 10,
+    "name": "cc2 PreToolUse",
+    "env": {
+      "DISPATCH_RUN": "cc2",
+      "REX_BLOCK": "block:01a28b67-53ae-774b-afab-c8e8277495b3"
+    },
+    "stdin": {
+      "session_id": "b49474ad-da78-40b0-b185-99e98f945269",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+      "cwd": "/tmp/probe/cc2",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "d7d268a4-93a2-48f3-af98-8512f4c5e65e",
+      "permission_mode": "dontAsk",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PreToolUse",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "ls",
+        "description": "List files in current directory"
+      },
+      "tool_use_id": "toolu_01JBtpiwBX7i3P98yLJhtB31"
+    },
+    "lines": [],
+    "files": {}
+  },
+  {
+    "n": 11,
+    "name": "cc2 PostToolUse",
+    "env": {
+      "DISPATCH_RUN": "cc2",
+      "REX_BLOCK": "block:01a28b67-53ae-774b-afab-c8e8277495b3"
+    },
+    "stdin": {
+      "session_id": "b49474ad-da78-40b0-b185-99e98f945269",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+      "cwd": "/tmp/probe/cc2",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "d7d268a4-93a2-48f3-af98-8512f4c5e65e",
+      "permission_mode": "dontAsk",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PostToolUse",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "ls",
+        "description": "List files in current directory"
+      },
+      "tool_response": {
+        "stdout": "",
+        "stderr": "",
+        "interrupted": false,
+        "isImage": false,
+        "noOutputExpected": false
+      },
+      "tool_use_id": "toolu_01JBtpiwBX7i3P98yLJhtB31",
+      "duration_ms": 387
+    },
+    "lines": [],
+    "files": {}
+  },
+  {
+    "n": 12,
+    "name": "cc2 PreToolUse",
+    "env": {
+      "DISPATCH_RUN": "cc2",
+      "REX_BLOCK": "block:01a28b67-53ae-774b-afab-c8e8277495b3"
+    },
+    "stdin": {
+      "session_id": "b49474ad-da78-40b0-b185-99e98f945269",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+      "cwd": "/tmp/probe/cc2",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "d7d268a4-93a2-48f3-af98-8512f4c5e65e",
+      "permission_mode": "dontAsk",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PreToolUse",
+      "tool_name": "ToolSearch",
+      "tool_input": {
+        "query": "select:Write",
+        "max_results": 5
+      },
+      "tool_use_id": "toolu_01PPxjuJ3YE5CBhuqMxZo2bS"
+    },
+    "lines": [],
+    "files": {}
+  },
+  {
+    "n": 13,
+    "name": "cc2 PostToolUse",
+    "env": {
+      "DISPATCH_RUN": "cc2",
+      "REX_BLOCK": "block:01a28b67-53ae-774b-afab-c8e8277495b3"
+    },
+    "stdin": {
+      "session_id": "b49474ad-da78-40b0-b185-99e98f945269",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+      "cwd": "/tmp/probe/cc2",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "d7d268a4-93a2-48f3-af98-8512f4c5e65e",
+      "permission_mode": "dontAsk",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PostToolUse",
+      "tool_name": "ToolSearch",
+      "tool_input": {
+        "query": "select:Write",
+        "max_results": 5
+      },
+      "tool_response": {
+        "matches": [],
+        "query": "select:Write",
+        "total_deferred_tools": 165
+      },
+      "tool_use_id": "toolu_01PPxjuJ3YE5CBhuqMxZo2bS",
+      "duration_ms": 5
+    },
+    "lines": [],
+    "files": {}
+  },
+  {
+    "n": 14,
+    "name": "cc2 PreToolUse",
+    "env": {
+      "DISPATCH_RUN": "cc2",
+      "REX_BLOCK": "block:01a28b67-53ae-774b-afab-c8e8277495b3"
+    },
+    "stdin": {
+      "session_id": "b49474ad-da78-40b0-b185-99e98f945269",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+      "cwd": "/tmp/probe/cc2",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "d7d268a4-93a2-48f3-af98-8512f4c5e65e",
+      "permission_mode": "dontAsk",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "PreToolUse",
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "printf 'hi\\n' > a.txt && cat a.txt",
+        "description": "Create a.txt containing hi and print it"
+      },
+      "tool_use_id": "toolu_01KCXvLyxu3VqHiyxwoFxbeo"
+    },
+    "lines": [],
+    "files": {}
+  },
+  {
+    "n": 15,
+    "name": "cc2 Stop",
+    "env": {
+      "DISPATCH_RUN": "cc2",
+      "REX_BLOCK": "block:01a28b67-53ae-774b-afab-c8e8277495b3"
+    },
+    "stdin": {
+      "session_id": "b49474ad-da78-40b0-b185-99e98f945269",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+      "cwd": "/tmp/probe/cc2",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "d7d268a4-93a2-48f3-af98-8512f4c5e65e",
+      "permission_mode": "dontAsk",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "Stop",
+      "stop_hook_active": false,
+      "last_assistant_message": "ls printed nothing, the Write tool isn't available in this session, and the shell write was denied by the permission mode, so a.txt was not created.",
+      "background_tasks": [],
+      "session_crons": []
+    },
+    "lines": [
+      {
+        "type": "turn_ended",
+        "answer": "answer.md",
+        "bytes": 148,
+        "preview": "ls printed nothing, the Write tool isn't available in this session, and the shell write was denied by the permission mod",
+        "background": 0
+      }
+    ],
+    "files": {
+      "answer.md": "ls printed nothing, the Write tool isn't available in this session, and the shell write was denied by the permission mode, so a.txt was not created."
+    }
+  },
+  {
+    "n": 16,
+    "name": "cc3 Notification",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "78fb1345-6811-4544-b5e2-e057040e444c",
+      "hook_event_name": "Notification",
+      "message": "Claude needs your permission",
+      "notification_type": "permission_prompt"
+    },
+    "lines": [
+      {
+        "type": "waiting",
+        "kind": "permission",
+        "text": "Claude needs your permission",
+        "via": "notification"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 17,
+    "name": "cc3 Interrupt",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "78fb1345-6811-4544-b5e2-e057040e444c",
+      "permission_mode": "default",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "Interrupt",
+      "source": "user",
+      "reason": "permission_denied",
+      "via": "terminal"
+    },
+    "lines": [
+      {
+        "type": "interrupted",
+        "by": "user",
+        "reason": "permission_denied"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 18,
+    "name": "cc3 UserPromptSubmit",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "0fd9f6ed-a5b2-4371-b503-4f46feadd3ac",
+      "permission_mode": "default",
+      "hook_event_name": "UserPromptSubmit",
+      "prompt": "Count slowly from 1 to 25, one number per line, with a one-sentence fun fact after each number, then reply FINISHED."
+    },
+    "lines": [
+      {
+        "type": "prompt",
+        "hash": "5cc19774ca2bfbf2",
+        "bytes": 116,
+        "preview": "Count slowly from 1 to 25, one number per line, with a one-sentence fun fact after each number, then reply FINISHED."
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 19,
+    "name": "cc3 UserPromptSubmit",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "0fd9f6ed-a5b2-4371-b503-4f46feadd3ac",
+      "permission_mode": "default",
+      "hook_event_name": "UserPromptSubmit",
+      "prompt": "After that, also reply with exactly: QUEUED-OK"
+    },
+    "lines": [
+      {
+        "type": "prompt",
+        "hash": "40be7fbe47a65f8d",
+        "bytes": 46,
+        "preview": "After that, also reply with exactly: QUEUED-OK"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 20,
+    "name": "cc2 Notification",
+    "env": {
+      "DISPATCH_RUN": "cc2",
+      "REX_BLOCK": "block:01a28b67-53ae-774b-afab-c8e8277495b3"
+    },
+    "stdin": {
+      "session_id": "b49474ad-da78-40b0-b185-99e98f945269",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+      "cwd": "/tmp/probe/cc2",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "d7d268a4-93a2-48f3-af98-8512f4c5e65e",
+      "hook_event_name": "Notification",
+      "message": "Claude is waiting for your input",
+      "notification_type": "idle_prompt"
+    },
+    "lines": [],
+    "files": {}
+  },
+  {
+    "n": 21,
+    "name": "cc3 Stop",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "0fd9f6ed-a5b2-4371-b503-4f46feadd3ac",
+      "permission_mode": "default",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "Stop",
+      "stop_hook_active": false,
+      "last_assistant_message": "1 - Honey found in ancient Egyptian tombs has been tasted by archaeologists and was still edible because honey barely spoils.\n2 - Octopuses have three hearts, and two of them pump blood through the gills while the third pumps it to the rest of the body.\n3 - A group of flamingos is called a \"flamboyance.\"\n4 - Lightning strikes the Earth roughly 100 times every second.\n5 - Bananas are botanically berries, while strawberries are not.\n6 - Venus takes longer to rotate once on its axis than it takes to orbit the Sun.\n7 - Wombats produce cube-shaped droppings, which helps them stay put on rocks and logs.\n8 - Sharks were around before trees appeared on Earth.\n9 - The Eiffel Tower can grow about 15 cm taller in summer because the iron expands in the heat.\n10 - The unicorn is Scotland's national animal.\n11 - Under some conditions hot water can freeze faster than cold water, an effect known as the Mpemba effect.\n12 - A bolt of lightning can be hotter than the surface of the Sun.\n13 - Cleopatra lived closer in time to the Moon landing than to the construction of the Great Pyramid of Giza.\n14 - Sea otters hold paws while they sleep so they don't drift apart.\n15 - The number of possible chess games is estimated to exceed the number of atoms in the observable universe.\n16 - Nintendo was founded in 1889 as a maker of handmade playing cards.\n17 - Honeybees can learn to recognize individual human faces.\n18 - The shortest war on record, the Anglo-Zanzibar War of 1896, lasted about 38 minutes.\n19 - Crows can recognize individual human faces and may remember people who have treated them badly.\n20 - The human nose is thought to be able to distinguish over a trillion different odors.\n21 - Oxford University was teaching students before the Aztec Empire was founded in 1428.\n22 - Sloths can hold their breath for longer than dolphins can, sometimes up to 40 minutes.\n23 - The Great Wall of China is not visible to the naked eye from the Moon, despite a popular myth.\n24 - A group of owls is called a \"parliament.\"\n25 - Canada has the longest coastline of any country in the world.\n\nFINISHED",
+      "background_tasks": [],
+      "session_crons": []
+    },
+    "lines": [
+      {
+        "type": "turn_ended",
+        "answer": "answer.md",
+        "bytes": 2095,
+        "preview": "1 - Honey found in ancient Egyptian tombs has been tasted by archaeologists and was still edible because honey barely sp",
+        "background": 0
+      }
+    ],
+    "files": {
+      "answer.md": "1 - Honey found in ancient Egyptian tombs has been tasted by archaeologists and was still edible because honey barely spoils.\n2 - Octopuses have three hearts, and two of them pump blood through the gills while the third pumps it to the rest of the body.\n3 - A group of flamingos is called a \"flamboyance.\"\n4 - Lightning strikes the Earth roughly 100 times every second.\n5 - Bananas are botanically berries, while strawberries are not.\n6 - Venus takes longer to rotate once on its axis than it takes to orbit the Sun.\n7 - Wombats produce cube-shaped droppings, which helps them stay put on rocks and logs.\n8 - Sharks were around before trees appeared on Earth.\n9 - The Eiffel Tower can grow about 15 cm taller in summer because the iron expands in the heat.\n10 - The unicorn is Scotland's national animal.\n11 - Under some conditions hot water can freeze faster than cold water, an effect known as the Mpemba effect.\n12 - A bolt of lightning can be hotter than the surface of the Sun.\n13 - Cleopatra lived closer in time to the Moon landing than to the construction of the Great Pyramid of Giza.\n14 - Sea otters hold paws while they sleep so they don't drift apart.\n15 - The number of possible chess games is estimated to exceed the number of atoms in the observable universe.\n16 - Nintendo was founded in 1889 as a maker of handmade playing cards.\n17 - Honeybees can learn to recognize individual human faces.\n18 - The shortest war on record, the Anglo-Zanzibar War of 1896, lasted about 38 minutes.\n19 - Crows can recognize individual human faces and may remember people who have treated them badly.\n20 - The human nose is thought to be able to distinguish over a trillion different odors.\n21 - Oxford University was teaching students before the Aztec Empire was founded in 1428.\n22 - Sloths can hold their breath for longer than dolphins can, sometimes up to 40 minutes.\n23 - The Great Wall of China is not visible to the naked eye from the Moon, despite a popular myth.\n24 - A group of owls is called a \"parliament.\"\n25 - Canada has the longest coastline of any country in the world.\n\nFINISHED"
+    }
+  },
+  {
+    "n": 22,
+    "name": "cc3 Stop",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "2199d0aa-8831-4eb3-bb7b-c9dd6148cfce",
+      "permission_mode": "default",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "Stop",
+      "stop_hook_active": false,
+      "last_assistant_message": "QUEUED-OK",
+      "background_tasks": [],
+      "session_crons": []
+    },
+    "lines": [
+      {
+        "type": "turn_ended",
+        "answer": "answer.md",
+        "bytes": 9,
+        "preview": "QUEUED-OK",
+        "background": 0
+      }
+    ],
+    "files": {
+      "answer.md": "QUEUED-OK"
+    }
+  },
+  {
+    "n": 23,
+    "name": "cc3 SessionEnd",
+    "env": {
+      "DISPATCH_RUN": "cc3",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "1e836eea-0754-4649-9bef-bfd9a66e78da",
+      "hook_event_name": "SessionEnd",
+      "reason": "prompt_input_exit"
+    },
+    "lines": [
+      {
+        "type": "harness_exited",
+        "reason": "prompt_input_exit"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 24,
+    "name": "cc3r SessionStart",
+    "env": {
+      "DISPATCH_RUN": "cc3r",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "hook_event_name": "SessionStart",
+      "source": "resume",
+      "seconds_since_last_response": 49,
+      "context_tokens": 44150,
+      "prompt_cache_likely_expired": false,
+      "estimated_cache_write_usd": 0.0088
+    },
+    "lines": [
+      {
+        "type": "harness",
+        "conversation": "ad15cb08-d83a-4d19-b792-18596650f260",
+        "transcript": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+        "source": "resume",
+        "cwd": "/tmp/probe/cc3"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 25,
+    "name": "cc3r UserPromptSubmit",
+    "env": {
+      "DISPATCH_RUN": "cc3r",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "47f43c6d-56a2-4256-8795-737def1bc072",
+      "permission_mode": "default",
+      "hook_event_name": "UserPromptSubmit",
+      "prompt": "Reply with exactly: RESUMED"
+    },
+    "lines": [
+      {
+        "type": "prompt",
+        "hash": "07ba52ecc7f92c3b",
+        "bytes": 27,
+        "preview": "Reply with exactly: RESUMED"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 26,
+    "name": "cc3r Stop",
+    "env": {
+      "DISPATCH_RUN": "cc3r",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "47f43c6d-56a2-4256-8795-737def1bc072",
+      "permission_mode": "default",
+      "effort": {
+        "level": "medium"
+      },
+      "model": "claude-haiku-5-5",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "Stop",
+      "stop_hook_active": false,
+      "last_assistant_message": "RESUMED",
+      "background_tasks": [],
+      "session_crons": []
+    },
+    "lines": [
+      {
+        "type": "turn_ended",
+        "answer": "answer.md",
+        "bytes": 7,
+        "preview": "RESUMED",
+        "background": 0
+      }
+    ],
+    "files": {
+      "answer.md": "RESUMED"
+    }
+  },
+  {
+    "n": 27,
+    "name": "cc3r SessionEnd",
+    "env": {
+      "DISPATCH_RUN": "cc3r",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "ad15cb08-d83a-4d19-b792-18596650f260",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "9a2a47c5-5f9e-45c3-9e85-78dea8b6bf3c",
+      "hook_event_name": "SessionEnd",
+      "reason": "prompt_input_exit"
+    },
+    "lines": [
+      {
+        "type": "harness_exited",
+        "reason": "prompt_input_exit"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 28,
+    "name": "cc3e SessionStart",
+    "env": {
+      "DISPATCH_RUN": "cc3e",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "477ebe72-5a86-4893-943c-6e236302f2fb",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/477ebe72-5a86-4893-943c-6e236302f2fb.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "hook_event_name": "SessionStart",
+      "source": "startup",
+      "model": "claude-nonexistent-9"
+    },
+    "lines": [
+      {
+        "type": "harness",
+        "conversation": "477ebe72-5a86-4893-943c-6e236302f2fb",
+        "transcript": "/Users/me/.claude/projects/-tmp-probe-cc3/477ebe72-5a86-4893-943c-6e236302f2fb.jsonl",
+        "model": "claude-nonexistent-9",
+        "source": "startup",
+        "cwd": "/tmp/probe/cc3"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 29,
+    "name": "cc3e UserPromptSubmit",
+    "env": {
+      "DISPATCH_RUN": "cc3e",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "477ebe72-5a86-4893-943c-6e236302f2fb",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/477ebe72-5a86-4893-943c-6e236302f2fb.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "fd4dcff8-86f2-4371-93d2-584dffa14d24",
+      "permission_mode": "auto",
+      "hook_event_name": "UserPromptSubmit",
+      "prompt": "Reply with exactly: HI"
+    },
+    "lines": [
+      {
+        "type": "prompt",
+        "hash": "bbef70217026fad2",
+        "bytes": 22,
+        "preview": "Reply with exactly: HI"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 30,
+    "name": "cc3e StopFailure",
+    "env": {
+      "DISPATCH_RUN": "cc3e",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "477ebe72-5a86-4893-943c-6e236302f2fb",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/477ebe72-5a86-4893-943c-6e236302f2fb.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "fd4dcff8-86f2-4371-93d2-584dffa14d24",
+      "effort": {
+        "level": "high"
+      },
+      "model": "claude-nonexistent-9",
+      "context_window": {
+        "context_window_size": 1000000
+      },
+      "hook_event_name": "StopFailure",
+      "error": "model_not_found",
+      "last_assistant_message": "There's an issue with the selected model (claude-nonexistent-9). It may not exist or you may not have access to it. Run /model to pick a different model."
+    },
+    "lines": [
+      {
+        "type": "error",
+        "message": "There's an issue with the selected model (claude-nonexistent-9). It may not exist or you may not have access to it. Run /model to pick a different model.",
+        "code": "model_not_found",
+        "final": true
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 31,
+    "name": "cc3e SessionEnd",
+    "env": {
+      "DISPATCH_RUN": "cc3e",
+      "REX_BLOCK": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0"
+    },
+    "stdin": {
+      "session_id": "477ebe72-5a86-4893-943c-6e236302f2fb",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc3/477ebe72-5a86-4893-943c-6e236302f2fb.jsonl",
+      "cwd": "/tmp/probe/cc3",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "8795a7a3-4c5e-403d-8558-8cb0e4a8bccb",
+      "hook_event_name": "SessionEnd",
+      "reason": "prompt_input_exit"
+    },
+    "lines": [
+      {
+        "type": "harness_exited",
+        "reason": "prompt_input_exit"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 32,
+    "name": "cc1 SessionEnd",
+    "env": {
+      "DISPATCH_RUN": "cc1",
+      "REX_BLOCK": "block:01a28b66-6b69-75b8-9446-d9fa4f341403"
+    },
+    "stdin": {
+      "session_id": "3b3af4be-587a-4474-90f6-f63d359c0daf",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc1/3b3af4be-587a-4474-90f6-f63d359c0daf.jsonl",
+      "cwd": "/tmp/probe/cc1",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "cf603bda-e2dd-461e-b4d6-e2d6cb6c6cb5",
+      "hook_event_name": "SessionEnd",
+      "reason": "prompt_input_exit"
+    },
+    "lines": [
+      {
+        "type": "harness_exited",
+        "reason": "prompt_input_exit"
+      }
+    ],
+    "files": {}
+  },
+  {
+    "n": 33,
+    "name": "cc2 SessionEnd",
+    "env": {
+      "DISPATCH_RUN": "cc2",
+      "REX_BLOCK": "block:01a28b67-53ae-774b-afab-c8e8277495b3"
+    },
+    "stdin": {
+      "session_id": "b49474ad-da78-40b0-b185-99e98f945269",
+      "transcript_path": "/Users/me/.claude/projects/-tmp-probe-cc2/b49474ad-da78-40b0-b185-99e98f945269.jsonl",
+      "cwd": "/tmp/probe/cc2",
+      "scratchpad_dir": "/tmp/scratch",
+      "prompt_id": "a7236286-58b4-4765-85f2-61c7e78019cd",
+      "hook_event_name": "SessionEnd",
+      "reason": "prompt_input_exit"
+    },
+    "lines": [
+      {
+        "type": "harness_exited",
+        "reason": "prompt_input_exit"
+      }
+    ],
+    "files": {}
+  }
+]

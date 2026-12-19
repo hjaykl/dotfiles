@@ -1,0 +1,25 @@
+{"t":"2026-12-18T23:08:38.200Z","run":"1218-2308-pi02","src":"action","type":"created","kind":"session","owner":"board","label":"1218-2308-pi02","harness":"pi","model":"anthropic/claude-haiku-4.5","cwd":"/tmp/probe/work","access":"write","report":"none","keep_tab":"always","ref":"DEV-1"}
+{"t":"2026-12-18T23:08:38.400Z","run":"1218-2308-pi02","src":"action","type":"started","block":"block:01a28b6a-1a8b-7979-b45b-6fdac1792981","session":"session:00000000-0000-7000-8000-00000000000a","window":"window:00000000-0000-7000-8000-00000000000b","command":"(the harness's command line)","prompt_hash":"0fb5aed1b51b28b0"}
+{"t":"2026-12-18T23:08:39.436Z","run":"1218-2308-pi02","src":"ext","type":"harness","conversation":"01a28b6a-2607-7dfb-b729-44bcca412f4b","transcript":"/Users/me/.pi/agent/sessions/--tmp-probe-pi1--/2026-12-18T23-08-39-303Z_01a28b6a-2607-7dfb-b729-44bcca412f4b.jsonl","model":"anthropic/claude-haiku-4.5","provider":"vercel-ai-gateway","source":"startup","cwd":"/tmp/probe/pi1"}
+{"t":"2026-12-18T23:08:39.459Z","run":"1218-2308-pi02","src":"ext","type":"prompt","hash":"0fb5aed1b51b28b0","bytes":24,"preview":"Reply with exactly: PONG"}
+{"t":"2026-12-18T23:08:39.481Z","run":"1218-2308-pi02","src":"ext","type":"working"}
+{"t":"2026-12-18T23:08:39.486494Z","run":"1218-2308-pi02","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T23:08:40.497Z","run":"1218-2308-pi02","src":"ext","type":"turn_ended","answer":"answer.md","bytes":4,"preview":"PONG","stop":"stop","background":0}
+{"t":"2026-12-18T23:08:40.497Z","run":"1218-2308-pi02","src":"ext","type":"usage","scope":"turn","input":3,"output":6,"cache_read":0,"cache_write":5003,"usd":0.00628675,"basis":"harness"}
+{"t":"2026-12-18T23:08:40.498116Z","run":"1218-2308-pi02","src":"rex","type":"status","state":"done"}
+{"t":"2026-12-18T23:09:04.000Z","run":"1218-2308-pi02","src":"action","type":"msg_queued","msg":"m-000001","hash":"6dc964402d40a4dd","bytes":112}
+{"t":"2026-12-18T23:09:05.000Z","run":"1218-2308-pi02","src":"daemon","type":"msg_typed","msg":"m-000001","how":"typed"}
+{"t":"2026-12-18T23:09:05.357Z","run":"1218-2308-pi02","src":"ext","type":"prompt","hash":"6dc964402d40a4dd","bytes":112,"preview":"Use the write tool to create hello.txt containing hi, then count from 1 to 15 one per line, then reply FINISHED."}
+{"t":"2026-12-18T23:09:05.359Z","run":"1218-2308-pi02","src":"ext","type":"working"}
+{"t":"2026-12-18T23:09:05.362798Z","run":"1218-2308-pi02","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T23:09:06.000Z","run":"1218-2308-pi02","src":"action","type":"msg_queued","msg":"m-000002","hash":"6eaa4be2d886f4c3","bytes":39}
+{"t":"2026-12-18T23:09:06.200Z","run":"1218-2308-pi02","src":"daemon","type":"msg_typed","msg":"m-000002","how":"typed"}
+{"t":"2026-12-18T23:09:07.165Z","run":"1218-2308-pi02","src":"ext","type":"turn_ended","answer":"answer.md","bytes":8,"preview":"FINISHED","stop":"stop","background":0}
+{"t":"2026-12-18T23:09:07.165Z","run":"1218-2308-pi02","src":"ext","type":"usage","scope":"turn","input":6,"output":5,"cache_read":5043,"cache_write":121,"usd":0.0006865500000000001,"basis":"harness"}
+{"t":"2026-12-18T23:09:07.166116Z","run":"1218-2308-pi02","src":"rex","type":"status","state":"done"}
+{"t":"2026-12-18T23:09:07.721Z","run":"1218-2308-pi02","src":"ext","type":"prompt","hash":"6eaa4be2d886f4c3","bytes":39,"preview":"Then also reply with exactly: QUEUED-OK"}
+{"t":"2026-12-18T23:09:07.722Z","run":"1218-2308-pi02","src":"ext","type":"working"}
+{"t":"2026-12-18T23:09:07.723894Z","run":"1218-2308-pi02","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T23:09:08.239Z","run":"1218-2308-pi02","src":"ext","type":"turn_ended","answer":"answer.md","bytes":9,"preview":"QUEUED-OK","stop":"stop","background":0}
+{"t":"2026-12-18T23:09:08.239Z","run":"1218-2308-pi02","src":"ext","type":"usage","scope":"turn","input":3,"output":8,"cache_read":5164,"cache_write":22,"usd":0.0005869,"basis":"harness"}
+{"t":"2026-12-18T23:09:08.239589Z","run":"1218-2308-pi02","src":"rex","type":"status","state":"done"}

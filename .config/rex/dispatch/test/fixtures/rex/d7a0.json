@@ -1,0 +1,432 @@
+{
+  "block": "block:01a28b67-53fa-773f-b912-a0d9dceed7a0",
+  "steps": [
+    {
+      "n": 4,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [
+            {
+              "owner": {
+                "pid": 97700,
+                "name": "claude"
+              },
+              "program": "claude",
+              "cwd": "/tmp/probe/cc3",
+              "reported_at": "2026-12-18T23:05:36Z",
+              "chosen": true,
+              "trusted": true,
+              "rule": "claude"
+            }
+          ],
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 5,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:05:36.937494Z",
+            "owner": {
+              "pid": 97700,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "working"
+      }
+    },
+    {
+      "n": 7,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "msg": "Creating empty file b.txt",
+            "updated_at": "2026-12-18T23:05:38.146464Z",
+            "owner": {
+              "pid": 97700,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 8,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "blocked",
+            "kind": "permission",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "msg": "approve Bash: touch b.txt",
+            "updated_at": "2026-12-18T23:05:38.180293Z",
+            "owner": {
+              "pid": 97700,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "blocked",
+        "kind": "permission",
+        "text": "approve Bash: touch b.txt"
+      }
+    },
+    {
+      "n": 11,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "idle",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:05:58.314824Z",
+            "owner": {
+              "pid": 97700,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "idle"
+      }
+    },
+    {
+      "n": 12,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:06:39.004702Z",
+            "owner": {
+              "pid": 97700,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "working"
+      }
+    },
+    {
+      "n": 13,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "done",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:06:49.825572Z",
+            "owner": {
+              "pid": 97700,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "done"
+      }
+    },
+    {
+      "n": 14,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "clear"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "none",
+        "why": "clear"
+      }
+    },
+    {
+      "n": 15,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [],
+          "reason": "owner_exited"
+        }
+      },
+      "line": {
+        "type": "harness_exited",
+        "reason": "owner_exited"
+      }
+    },
+    {
+      "n": 16,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [
+            {
+              "owner": {
+                "pid": 37040,
+                "name": "claude"
+              },
+              "program": "claude",
+              "cwd": "/tmp/probe/cc3",
+              "reported_at": "2026-12-18T23:07:39Z",
+              "chosen": true,
+              "trusted": true,
+              "rule": "claude"
+            }
+          ],
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 17,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "idle",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:07:39.274667Z",
+            "owner": {
+              "pid": 37040,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "idle"
+      }
+    },
+    {
+      "n": 18,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:07:39.518404Z",
+            "owner": {
+              "pid": 37040,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "working"
+      }
+    },
+    {
+      "n": 19,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "done",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:07:40.375144Z",
+            "owner": {
+              "pid": 37040,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "done"
+      }
+    },
+    {
+      "n": 20,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "clear"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "none",
+        "why": "clear"
+      }
+    },
+    {
+      "n": 21,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [],
+          "reason": "owner_exited"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 22,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [
+            {
+              "owner": {
+                "pid": 41893,
+                "name": "claude"
+              },
+              "program": "claude",
+              "cwd": "/tmp/probe/cc3",
+              "reported_at": "2026-12-18T23:07:50Z",
+              "chosen": true,
+              "trusted": true,
+              "rule": "claude"
+            }
+          ],
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 23,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:07:50.970698Z",
+            "owner": {
+              "pid": 41893,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "working"
+      }
+    },
+    {
+      "n": 24,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "error",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "msg": "There's an issue with the selected model (claude-nonexistent-9). It may not exist or you may not have access to it. Run /model to pick a different model.",
+            "updated_at": "2026-12-18T23:07:51.795772Z",
+            "owner": {
+              "pid": 41893,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "error",
+        "text": "There's an issue with the selected model (claude-nonexistent-9). It may not exist or you may not have access to it. Run /model to pick a different model."
+      }
+    },
+    {
+      "n": 25,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "clear"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "none",
+        "why": "clear"
+      }
+    },
+    {
+      "n": 28,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [],
+          "reason": "owner_exited"
+        }
+      },
+      "line": null
+    }
+  ]
+}

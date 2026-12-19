@@ -1,0 +1,23 @@
+{
+  "run": "1218-2308-pi02",
+  "state": "stopped",
+  "reason": "exited",
+  "outcome": null,
+  "summary": "QUEUED-OK",
+  "undeclared": false,
+  "answer_file": "answer.md",
+  "started": "2026-12-18T23:08:38.400Z",
+  "ended": "2026-12-18T23:09:19.887Z",
+  "seconds": 41,
+  "turns": 3,
+  "cost": {
+    "usd": 0.0075601999999999996,
+    "input": 12,
+    "output": 19,
+    "cache_read": 10207,
+    "cache_write": 5146,
+    "basis": "harness"
+  },
+  "conversation": "01a28b6a-2607-7dfb-b729-44bcca412f4b",
+  "transcript": "/Users/me/.pi/agent/sessions/--tmp-probe-pi1--/2026-12-18T23-08-39-303Z_01a28b6a-2607-7dfb-b729-44bcca412f4b.jsonl"
+}

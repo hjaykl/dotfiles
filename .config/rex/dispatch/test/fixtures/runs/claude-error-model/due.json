@@ -1,0 +1,20 @@
+[
+  {
+    "after": 7,
+    "now": 1797635272,
+    "lines": [],
+    "ops": [
+      {
+        "op": "exit"
+      }
+    ],
+    "next": null
+  },
+  {
+    "after": 10,
+    "now": 1797635288,
+    "lines": [],
+    "ops": [],
+    "next": null
+  }
+]

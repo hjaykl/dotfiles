@@ -1,0 +1,15 @@
+[
+  {
+    "after": 8,
+    "now": 1797635140.1,
+    "lines": [
+      {
+        "type": "msg_stuck",
+        "msg": "m-000001",
+        "why": "waiting"
+      }
+    ],
+    "ops": [],
+    "next": null
+  }
+]

@@ -1,0 +1,15 @@
+[
+  {
+    "after": 7,
+    "now": 1797584405.1,
+    "lines": [],
+    "ops": [
+      {
+        "op": "deliver",
+        "msg": "m-000001",
+        "stuck_after": 1797584705
+      }
+    ],
+    "next": null
+  }
+]

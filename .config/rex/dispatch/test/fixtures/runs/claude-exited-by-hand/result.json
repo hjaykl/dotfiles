@@ -1,0 +1,16 @@
+{
+  "run": "1218-2305-cc03",
+  "state": "stopped",
+  "reason": "exited",
+  "outcome": null,
+  "summary": "QUEUED-OK",
+  "undeclared": false,
+  "answer_file": "answer.md",
+  "started": "2026-12-18T23:05:35.400Z",
+  "ended": "2026-12-18T23:07:07Z",
+  "seconds": 92,
+  "turns": 2,
+  "cost": null,
+  "conversation": "ad15cb08-d83a-4d19-b792-18596650f260",
+  "transcript": "/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl"
+}
