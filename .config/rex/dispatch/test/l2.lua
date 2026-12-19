@@ -237,8 +237,8 @@ end
 local ENV = { DISPATCH_RUN = RUN, DISPATCH_STATE = os.getenv("DISPATCH_STATE") }
 local MODES = { ["read-only"] = "dontAsk", write = "auto", ["write+push"] = "auto" }
 local DENY = {
-  ["read-only"] = { "Edit", "Write", "NotebookEdit", "Bash(git push *)", "Bash(git -* push *)" },
-  write = { "Bash(git push *)", "Bash(git -* push *)", "Bash(gh pr merge *)" },
+  ["read-only"] = { "Edit", "Write", "NotebookEdit", "Bash(git push *)", "Bash(git -* push)", "Bash(git -* push *)" },
+  write = { "Bash(git push *)", "Bash(git -* push)", "Bash(git -* push *)", "Bash(gh pr merge *)" },
 }
 local function settings(dir) return rex.json.decode(read(dir .. "/claude-settings.json") or "null") end
 
@@ -278,7 +278,7 @@ do
     extra = { claude = { settings = extra } } }, dir) }, {})
   check("allow patterns", settings(dir).permissions.allow, { "Bash(dispatch done *)", "Bash(docker ps *)" })
   check("extra settings: lists append", settings(dir).permissions.deny,
-    { "Edit", "Write", "NotebookEdit", "Bash(git push *)", "Bash(git -* push *)", "WebFetch" })
+    { "Edit", "Write", "NotebookEdit", "Bash(git push *)", "Bash(git -* push)", "Bash(git -* push *)", "WebFetch" })
   check("extra settings: values win", settings(dir).agentPushNotifEnabled, true)
   check("extra settings: an empty list stays one", read(dir .. "/claude-settings.json"):find('"Stop":%s*%[%]') ~= nil, true)
   for name, text in pairs{ ["not JSON"] = "{", ["a list"] = "[]" } do
