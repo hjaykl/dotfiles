@@ -1,0 +1,6 @@
+#!/bin/sh
+# dispatch: the dispatcher's command line. The program is the app's checkout ("app" in config.json).
+app=$(jq -r '.app // empty' "${DISPATCH_CONFIG:-$HOME/.config/dispatch/config.json}" 2>/dev/null); app=${app:-"~/Dev/dispatch"}
+case $app in "~"*) app=$HOME${app#"~"} ;; esac
+[ -x "$app/bin/dispatch" ] || { echo "dispatch: no app at $app (bin/dispatch is missing). Clone it there, or set \"app\" in ~/.config/dispatch/config.json" >&2; exit 6; }
+exec "$app/bin/dispatch" "$@"
