@@ -1,0 +1,88 @@
+#!/usr/bin/perl
+# A stand-in coding agent for tests: a prompt box, bracketed paste, /exit, and
+# a reporter that writes to the run's journal as dispatch-hook would.
+#
+#   fake-harness [--model M] [--resume ID] [FIRST MESSAGE]
+#
+# The first message can be "exit" (leave at once), "hang" (ignore /exit) or
+# "quiet" (never say which conversation it is); anything else: sit there.
+# With DISPATCH_RUN set, every message it accepts is kept, byte for byte, in
+# <run>/received/<n>. Keys are read raw, as a TUI does: Escape with another key
+# in the same read is an Alt key, not Escape.
+use strict; use warnings;
+use Digest::SHA qw(sha256_hex); use MIME::Base64; use POSIX qw(strftime);
+
+$0 = "fake-harness";
+my ($resume, $first);
+while (@ARGV) {
+  my $a = shift @ARGV;
+  if ($a eq "--model") { shift @ARGV } elsif ($a eq "--resume") { $resume = shift @ARGV } else { $first = $a }
+}
+my $state = $ENV{DISPATCH_STATE} || "$ENV{HOME}/.local/state/dispatch";
+my $run = $ENV{DISPATCH_RUN};
+my $dir = $run ? "$state/runs/$run" : undef;
+my $conv = $resume || sprintf("fake-%d-%d", $$, time);
+my ($count, $buf, $mode) = (0, "", $first // "");
+if ($dir) { mkdir "$dir/received"; opendir(my $d, "$dir/received"); $count = grep { /^\d+$/ } readdir $d }
+
+sub js { my $s = shift; $s =~ s/([\\"])/\\$1/g; $s =~ s/\n/\\n/g; $s =~ s/([\x00-\x1f])/sprintf("\\u%04x",ord $1)/ge; "\"$s\"" }
+sub report {
+  my ($type, %f) = @_;
+  return unless $dir;
+  my $t = strftime("%Y-%m-%dT%H:%M:%SZ", gmtime);
+  my $l = "{\"t\":\"$t\",\"run\":\"$run\",\"src\":\"hook\",\"type\":\"$type\"";
+  $l .= ",\"$_\":" . js($f{$_}) for sort keys %f;
+  open(my $o, ">>", "$dir/events.jsonl"); syswrite($o, "$l}\n"); close $o;
+}
+sub status { my ($s) = @_; syswrite(STDOUT, "\e]7501;state=$s:app=fake-harness\e\\") }
+sub draw {
+  my $rule = "\xe2\x94\x80" x 40;
+  (my $show = $buf) =~ s/\n/\r\n/g;
+  syswrite(STDOUT, "\e[H\e[2Jfake harness, conversation $conv, $count received\r\n$rule\r\n\xe2\x9d\xaf $show\r\n$rule\r\n");
+}
+sub accept_message {
+  my ($text) = @_;
+  $count++;
+  if ($dir) { open(my $o, ">", "$dir/received/$count"); print $o $text; close $o }
+  (my $norm = $text) =~ s/\r\n?/\n/g; $norm =~ s/^[ \t\n]+|[ \t\n]+$//g;
+  report("prompt", hash => substr(sha256_hex($norm), 0, 16));
+  status("working");
+  if ($dir) { open(my $o, ">", "$dir/answer.md"); print $o "Got: $text"; close $o }
+  report("turn_ended", answer => "answer.md", preview => "Got it");
+  status("done");
+}
+sub leave { system("stty sane"); syswrite(STDOUT, "\e[?2004l\r\nbye\r\n"); report("harness_exited", reason => $_[0]); exit 0 }
+
+system("stty raw -echo");
+syswrite(STDOUT, "\e[?2004h");
+if ($mode ne "quiet") {
+  if ($dir) { open(my $o, ">", "$dir/conversation"); print $o "$conv\n"; close $o }
+  report("harness", conversation => $conv, source => ($resume ? "resume" : "startup"));
+}
+accept_message($first) if defined $first;
+leave("told to") if $mode eq "exit";
+draw();
+
+my ($pasting, $raw) = (0, "");
+while (sysread(STDIN, my $in, 65536)) {
+  $raw .= $in;
+  while (length $raw) {
+    if ($pasting) {
+      my $end = index($raw, "\e[201~");
+      last if $end < 0;
+      my $text = substr($raw, 0, $end); $text =~ s/\r\n?/\n/g;
+      $buf .= $text; $raw = substr($raw, $end + 6); $pasting = 0;
+    } elsif ($raw =~ s/^\e\[200~//) { $pasting = 1 }
+    elsif ($raw =~ s/^\e\[[0-9;?]*[A-Za-z~]//) { }
+    elsif ($raw =~ s/^\e//) { if (length $raw) { $raw = substr($raw, 1) } else { $buf = ""; report("note", text => "escape") } }
+    elsif ($raw =~ s/^\r//) {
+      my $text = $buf; $buf = "";
+      if ($text eq "/exit") { leave("prompt_input_exit") unless $mode eq "hang" }
+      elsif (length $text) { accept_message($text) }
+    } elsif ($raw =~ s/^\x04//) { leave("ctrl+d") unless $mode eq "hang" }
+    elsif ($raw =~ s/^\x7f//) { chop $buf }
+    else { $buf .= substr($raw, 0, 1); $raw = substr($raw, 1) }
+  }
+  draw();
+}
+leave("eof");
