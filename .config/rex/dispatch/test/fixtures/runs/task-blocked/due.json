@@ -1,0 +1,37 @@
+[
+  {
+    "after": 8,
+    "now": 1797584430.1,
+    "lines": [
+      {
+        "type": "msg_stuck",
+        "msg": "m-000001",
+        "why": "waiting"
+      }
+    ],
+    "ops": [],
+    "next": 1797585005
+  },
+  {
+    "after": 9,
+    "now": 1797585005,
+    "lines": [
+      {
+        "type": "verdict",
+        "to": "failed",
+        "reason": "blocked",
+        "rule": "wait_limit",
+        "seen": 9
+      }
+    ],
+    "ops": [],
+    "next": 1797586200.2
+  },
+  {
+    "after": 10,
+    "now": 1797585006,
+    "lines": [],
+    "ops": [],
+    "next": null
+  }
+]

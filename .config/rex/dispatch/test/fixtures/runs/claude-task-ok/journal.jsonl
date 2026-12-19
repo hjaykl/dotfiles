@@ -1,0 +1,13 @@
+{"t":"2026-12-18T23:04:36.200Z","run":"1218-2304-cc01","src":"action","type":"created","kind":"task","owner":"cli","label":"1218-2304-cc01","harness":"claude","model":"haiku","cwd":"/tmp/probe/work","access":"read-only","report":"none","keep_tab":"on-failure","timeout_s":1800,"wait_limit_s":600}
+{"t":"2026-12-18T23:04:36.400Z","run":"1218-2304-cc01","src":"action","type":"started","block":"block:01a28b66-6b69-75b8-9446-d9fa4f341403","session":"session:00000000-0000-7000-8000-00000000000a","window":"window:00000000-0000-7000-8000-00000000000b","command":"(the harness's command line)","prompt_hash":"0fb5aed1b51b28b0"}
+{"t":"2026-12-18T23:04:37Z","run":"1218-2304-cc01","src":"hook","type":"harness","conversation":"3b3af4be-587a-4474-90f6-f63d359c0daf","transcript":"/Users/me/.claude/projects/-tmp-probe-cc1/3b3af4be-587a-4474-90f6-f63d359c0daf.jsonl","model":"claude-haiku-5-5","source":"startup","cwd":"/tmp/probe/cc1"}
+{"t":"2026-12-18T23:04:37Z","run":"1218-2304-cc01","src":"hook","type":"prompt","hash":"0fb5aed1b51b28b0","bytes":24,"preview":"Reply with exactly: PONG"}
+{"t":"2026-12-18T23:04:37.416674Z","run":"1218-2304-cc01","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T23:04:38Z","run":"1218-2304-cc01","src":"hook","type":"turn_ended","answer":"answer.md","bytes":4,"preview":"PONG","background":0}
+{"t":"2026-12-18T23:04:38.472969Z","run":"1218-2304-cc01","src":"rex","type":"status","state":"done"}
+{"t":"2026-12-18T23:04:40.100Z","run":"1218-2304-cc01","src":"daemon","type":"verdict","to":"done","rule":"settled","seen":7}
+{"t":"2026-12-18T23:04:40.200Z","run":"1218-2304-cc01","src":"daemon","type":"exit_requested"}
+{"t":"2026-12-18T23:08:07Z","run":"1218-2304-cc01","src":"hook","type":"harness_exited","reason":"prompt_input_exit"}
+{"t":"2026-12-18T23:08:07.100Z","run":"1218-2304-cc01","src":"rex","type":"status","state":"none","why":"clear"}
+{"t":"2026-12-18T23:08:07.500Z","run":"1218-2304-cc01","src":"daemon","type":"closed"}
+{"t":"2026-12-18T23:08:07.700Z","run":"1218-2304-cc01","src":"rex","type":"pane_closed"}

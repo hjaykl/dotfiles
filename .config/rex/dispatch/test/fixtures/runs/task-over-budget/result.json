@@ -1,0 +1,23 @@
+{
+  "run": "1218-0900-bud1",
+  "state": "failed",
+  "reason": "budget",
+  "outcome": null,
+  "summary": "Part one.",
+  "undeclared": false,
+  "answer_file": "answer.md",
+  "started": "2026-12-18T09:00:00.200Z",
+  "ended": "2026-12-18T09:00:31.000Z",
+  "seconds": 31,
+  "turns": 1,
+  "cost": {
+    "usd": 0.62,
+    "input": 1000,
+    "output": 9000,
+    "cache_read": 0,
+    "cache_write": 90000,
+    "basis": "harness"
+  },
+  "conversation": "9b2c1f00-0000-4000-8000-000000000001",
+  "transcript": "/Users/me/.claude/projects/-tmp-probe-work/9b2c1f00.jsonl"
+}

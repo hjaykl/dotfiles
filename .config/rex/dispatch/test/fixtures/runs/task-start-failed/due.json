@@ -1,0 +1,31 @@
+[
+  {
+    "after": 2,
+    "now": 1797584430,
+    "lines": [],
+    "ops": [],
+    "next": 1797584460.2
+  },
+  {
+    "after": 2,
+    "now": 1797584460.2,
+    "lines": [
+      {
+        "type": "verdict",
+        "to": "failed",
+        "reason": "start",
+        "rule": "start",
+        "seen": 2
+      }
+    ],
+    "ops": [],
+    "next": 1797586200.2
+  },
+  {
+    "after": 3,
+    "now": 1797584461,
+    "lines": [],
+    "ops": [],
+    "next": null
+  }
+]

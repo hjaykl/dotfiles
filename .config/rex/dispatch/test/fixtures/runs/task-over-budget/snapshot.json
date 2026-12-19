@@ -1,0 +1,93 @@
+{
+  "api": 1,
+  "run": "1218-0900-bud1",
+  "kind": "task",
+  "owner": "cli",
+  "ref": null,
+  "label": "1218-0900-bud1",
+  "harness": "pi",
+  "model": "anthropic/claude-haiku-4.5",
+  "effort": null,
+  "profile": null,
+  "cwd": "/tmp/probe/work",
+  "access": "read-only",
+  "report_mode": "none",
+  "keep_tab": "on-failure",
+  "limits": {
+    "timeout_s": 1800,
+    "wait_limit_s": 600,
+    "budget_usd": 0.5
+  },
+  "state": "failed",
+  "since": "2026-12-18T09:00:31.000Z",
+  "reason": "budget",
+  "waiting": null,
+  "error": null,
+  "alive": true,
+  "tab": "open",
+  "tab_ours": true,
+  "attended": false,
+  "block": "block:00000000-0000-7000-8000-0000000000c1",
+  "session": "session:00000000-0000-7000-8000-00000000000a",
+  "window": "window:00000000-0000-7000-8000-00000000000b",
+  "conversation": "9b2c1f00-0000-4000-8000-000000000001",
+  "transcript": "/Users/me/.claude/projects/-tmp-probe-work/9b2c1f00.jsonl",
+  "created": "2026-12-18T09:00:00.000Z",
+  "started": "2026-12-18T09:00:00.200Z",
+  "ended": "2026-12-18T09:00:31.000Z",
+  "turns": 1,
+  "answer": {
+    "file": "answer.md",
+    "bytes": 9,
+    "preview": "Part one.",
+    "at": "2026-12-18T09:00:30.000Z"
+  },
+  "queue": {
+    "waiting": 1,
+    "typed": 0,
+    "stuck": {
+      "msg": "m-000001",
+      "why": "exited"
+    }
+  },
+  "messages": [
+    {
+      "msg": "m-000001",
+      "hash": "6e3e423c17b5ad4a",
+      "status": "queued",
+      "stuck": "exited",
+      "queued": "2026-12-18T09:00:30.500Z",
+      "nudge": false,
+      "resume": false
+    }
+  ],
+  "report": null,
+  "undeclared": false,
+  "cost": {
+    "usd": 0.62,
+    "input": 1000,
+    "output": 9000,
+    "cache_read": 0,
+    "cache_write": 90000,
+    "basis": "harness"
+  },
+  "upto": 2142,
+  "lines": 12,
+  "_": {
+    "pending": 0,
+    "credit": "hook",
+    "rex": "working",
+    "first_hash": "f003de2811502757",
+    "first_seen": true,
+    "expect_prompt": false,
+    "hold": false,
+    "nudged": false,
+    "closing": false,
+    "exiting": true,
+    "exit_at": "2026-12-18T09:00:31.100Z",
+    "exited_at": null,
+    "idle_at": "2026-12-18T09:00:30.000Z",
+    "background": 0,
+    "t0": "2026-12-18T09:00:00.200Z"
+  }
+}

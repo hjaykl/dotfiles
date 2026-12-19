@@ -1,0 +1,16 @@
+{
+  "run": "1218-0900-adp1",
+  "state": "gone",
+  "reason": "pane_closed",
+  "outcome": null,
+  "summary": "Done.",
+  "undeclared": false,
+  "answer_file": "answer.md",
+  "started": "2026-12-18T09:00:00.100Z",
+  "ended": "2026-12-18T09:10:00.000Z",
+  "seconds": 600,
+  "turns": 1,
+  "cost": null,
+  "conversation": null,
+  "transcript": null
+}

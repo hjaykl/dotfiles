@@ -1,0 +1,35 @@
+[
+  {
+    "after": 8,
+    "now": 1797584460.1,
+    "lines": [],
+    "ops": [
+      {
+        "op": "deliver",
+        "msg": "m-000001",
+        "stuck_after": 1797584760
+      }
+    ],
+    "next": null
+  },
+  {
+    "after": 9,
+    "now": 1797584490,
+    "lines": [],
+    "ops": [],
+    "next": 1797584580.1
+  },
+  {
+    "after": 9,
+    "now": 1797584580.2,
+    "lines": [
+      {
+        "type": "msg_failed",
+        "msg": "m-000001",
+        "why": "unconfirmed"
+      }
+    ],
+    "ops": [],
+    "next": null
+  }
+]

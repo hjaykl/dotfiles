@@ -1,0 +1,108 @@
+{
+  "block": "block:01a28b66-6b69-75b8-9446-d9fa4f341403",
+  "steps": [
+    {
+      "n": 0,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [
+            {
+              "owner": {
+                "pid": 81916,
+                "name": "claude"
+              },
+              "program": "claude",
+              "cwd": "/tmp/probe/cc1",
+              "reported_at": "2026-12-18T23:04:37Z",
+              "chosen": true,
+              "trusted": true,
+              "rule": "claude"
+            }
+          ],
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 1,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:04:37.416674Z",
+            "owner": {
+              "pid": 81916,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "working"
+      }
+    },
+    {
+      "n": 2,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "done",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:04:38.472969Z",
+            "owner": {
+              "pid": 81916,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "done"
+      }
+    },
+    {
+      "n": 26,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "clear"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "none",
+        "why": "clear"
+      }
+    },
+    {
+      "n": 29,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [],
+          "reason": "owner_exited"
+        }
+      },
+      "line": {
+        "type": "harness_exited",
+        "reason": "owner_exited"
+      }
+    }
+  ]
+}

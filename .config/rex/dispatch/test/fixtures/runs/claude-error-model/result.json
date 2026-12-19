@@ -1,0 +1,16 @@
+{
+  "run": "1218-2307-cc3e",
+  "state": "failed",
+  "reason": "error",
+  "outcome": null,
+  "summary": null,
+  "undeclared": false,
+  "answer_file": null,
+  "started": "2026-12-18T23:07:49.400Z",
+  "ended": "2026-12-18T23:07:51Z",
+  "seconds": 2,
+  "turns": 0,
+  "cost": null,
+  "conversation": "477ebe72-5a86-4893-943c-6e236302f2fb",
+  "transcript": "/Users/me/.claude/projects/-tmp-probe-cc3/477ebe72-5a86-4893-943c-6e236302f2fb.jsonl"
+}

@@ -1,0 +1,10 @@
+{"t":"2026-12-18T23:07:49.200Z","run":"1218-2307-cc3e","src":"action","type":"created","kind":"task","owner":"cli","label":"1218-2307-cc3e","harness":"claude","model":"claude-nonexistent-9","cwd":"/tmp/probe/work","access":"read-only","report":"none","keep_tab":"on-failure","timeout_s":1800,"wait_limit_s":600}
+{"t":"2026-12-18T23:07:49.400Z","run":"1218-2307-cc3e","src":"action","type":"started","block":"block:01a28b67-53fa-773f-b912-a0d9dceed7a0","session":"session:00000000-0000-7000-8000-00000000000a","window":"window:00000000-0000-7000-8000-00000000000b","command":"(the harness's command line)","prompt_hash":"bbef70217026fad2"}
+{"t":"2026-12-18T23:07:50Z","run":"1218-2307-cc3e","src":"hook","type":"harness","conversation":"477ebe72-5a86-4893-943c-6e236302f2fb","transcript":"/Users/me/.claude/projects/-tmp-probe-cc3/477ebe72-5a86-4893-943c-6e236302f2fb.jsonl","model":"claude-nonexistent-9","source":"startup","cwd":"/tmp/probe/cc3"}
+{"t":"2026-12-18T23:07:50.970698Z","run":"1218-2307-cc3e","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T23:07:51Z","run":"1218-2307-cc3e","src":"hook","type":"prompt","hash":"bbef70217026fad2","bytes":22,"preview":"Reply with exactly: HI"}
+{"t":"2026-12-18T23:07:51Z","run":"1218-2307-cc3e","src":"hook","type":"error","message":"There's an issue with the selected model (claude-nonexistent-9). It may not exist or you may not have access to it. Run /model to pick a different model.","code":"model_not_found","final":true}
+{"t":"2026-12-18T23:07:51.795772Z","run":"1218-2307-cc3e","src":"rex","type":"status","state":"error","text":"There's an issue with the selected model (claude-nonexistent-9). It may not exist or you may not have access to it. Run /model to pick a different model."}
+{"t":"2026-12-18T23:07:52.000Z","run":"1218-2307-cc3e","src":"daemon","type":"exit_requested"}
+{"t":"2026-12-18T23:08:07Z","run":"1218-2307-cc3e","src":"hook","type":"harness_exited","reason":"prompt_input_exit"}
+{"t":"2026-12-18T23:08:07.100Z","run":"1218-2307-cc3e","src":"rex","type":"status","state":"none","why":"clear"}

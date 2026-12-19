@@ -1,0 +1,16 @@
+{
+  "run": "1218-2304-cc01",
+  "state": "done",
+  "reason": null,
+  "outcome": null,
+  "summary": "PONG",
+  "undeclared": false,
+  "answer_file": "answer.md",
+  "started": "2026-12-18T23:04:36.400Z",
+  "ended": "2026-12-18T23:04:40.100Z",
+  "seconds": 4,
+  "turns": 1,
+  "cost": null,
+  "conversation": "3b3af4be-587a-4474-90f6-f63d359c0daf",
+  "transcript": "/Users/me/.claude/projects/-tmp-probe-cc1/3b3af4be-587a-4474-90f6-f63d359c0daf.jsonl"
+}

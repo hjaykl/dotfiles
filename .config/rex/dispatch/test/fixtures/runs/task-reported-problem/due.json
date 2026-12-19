@@ -1,0 +1,28 @@
+[
+  {
+    "after": 7,
+    "now": 1797584423.1,
+    "lines": [
+      {
+        "type": "verdict",
+        "to": "failed",
+        "reason": "reported",
+        "rule": "settled",
+        "seen": 7
+      }
+    ],
+    "ops": [],
+    "next": 1797586200.2
+  },
+  {
+    "after": 8,
+    "now": 1797584423.2,
+    "lines": [],
+    "ops": [
+      {
+        "op": "exit"
+      }
+    ],
+    "next": null
+  }
+]
