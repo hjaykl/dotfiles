@@ -59,7 +59,7 @@ local function world(now)
   tally.dirs = tally.dirs + 1
   local w = {
     now = now or 1797584400, root = TMP .. "/" .. tally.dirs, open = {}, calls = {}, log = {}, blocks = {},
-    status = {}, gone = {}, screens = {}, config = { tick = false, keep = {}, app = "/nonexistent" },
+    status = {}, gone = {}, shell = {}, screens = {}, config = { tick = false, keep = {}, app = "/nonexistent" },
     draft = false, room = 99, stream = {}, saves = 0, beats = {}, trap = function() end,
   }
   local store = {}
@@ -159,6 +159,7 @@ local function world(now)
 
   local rexapi = {}
   function rexapi.exists(block) return not w.gone[block] end
+  function rexapi.at_shell(block) return w.shell[block] == true end
   function rexapi.status(block) return w.status[block] end
   function rexapi.screen(block) return w.screens[block] end
   function rexapi.version() return "test" end
@@ -272,6 +273,21 @@ do
   w.now = w.now + 1 d:second()
   check("gone twice is", w.types("r2", n), "pane_closed state")
   check("and the run is", d.store.read_json(w.store.path("r2", "state.json")).state, "gone")
+end
+
+-- A harness that went down with its pane: the pane is back, at its shell.
+do
+  local w = world()
+  w.create("r1") w.start("r1") w.up("r1")
+  w.status["block:r1"], w.shell["block:r1"] = nil, true
+  local d = w.daemon()
+  d:second()
+  w.now = w.now + 4 d:second()
+  check("at the shell for a moment is not gone", w.types("r1"):find("harness_exited"), nil)
+  w.now = w.now + 1 d:second()
+  check("for five seconds is", w.types("r1"):match("harness_exited") ~= nil, true)
+  w.now = w.now + 15 d:second()
+  check("and the reducer has its say", w.journal("r1")[#w.journal("r1")].to, "gone")
 end
 
 -- 4. The trust prompt, with the script replaced while it stands.

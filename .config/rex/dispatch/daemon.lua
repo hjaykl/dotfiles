@@ -164,7 +164,19 @@ function D:ask(r)
   if record then
     return self:heard(r, "terminal.program_status_changed", { record = record, reason = "asked" })
   end
-  return self:heard(r, "terminal.program_status_removed", { reason = "asked" })
+  local wrote = self:heard(r, "terminal.program_status_removed", { reason = "asked" })
+  -- A harness killed with its pane (the server was stopped) reports nothing, and
+  -- Rex brings the pane back at its shell. Looked at twice: a shell is also in
+  -- front for a moment when Rex starts the harness again.
+  if r.snap.alive ~= true or not self.rexapi.at_shell(r.snap.block) then
+    r.left = nil
+  elseif not r.left then
+    r.left = self.clock()
+  elseif self.clock() - r.left >= 5 then
+    r.left = nil
+    wrote = self:heard(r, "terminal.program_resume_changed", { records = {}, reason = "asked" }) or wrote
+  end
+  return wrote
 end
 
 -- The one prompt no reporter reports: "do you trust this folder?", before the
@@ -193,7 +205,7 @@ function OPS.nudge(self, r)
 end
 
 function OPS.deliver(self, r, op)
-  local how, err = self.ops.deliver(r.run, op.msg)
+  local how, code, message = self.ops.deliver(r.run, op.msg)
   if how == "typed" then return true end
   -- A draft in the box, or a box that could not be read or written: either way it
   -- was not typed. Look again next second, and say so once it has been too long.
@@ -203,7 +215,7 @@ function OPS.deliver(self, r, op)
       self:append(r, "daemon", { type = "msg_stuck", msg = op.msg, why = "draft" })
     end
   end
-  if how ~= "draft" then self:log(r.run .. ": deliver " .. op.msg .. ": " .. tostring(err)) end
+  if how ~= "draft" then self:log(string.format("%s: deliver %s: %s: %s", r.run, op.msg, tostring(code), tostring(message))) end
   return true
 end
 
@@ -234,7 +246,7 @@ function D:pass(run)
   local r = self:load(run)
   self:catch_up(r)
   if not r.snap then return end -- no `created` line yet
-  if r.missing then self:ask(r) end
+  if r.missing or r.left then self:ask(r) end
   self:look(r)
 
   local due = self.reduce.due(r.snap, self.clock())

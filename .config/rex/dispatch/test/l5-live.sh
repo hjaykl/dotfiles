@@ -14,9 +14,12 @@
 #   l5-live.sh SCRATCH all       each of them but idle
 #
 # HARNESS=claude runs kill, messages (mid-turn only) and restart with Claude Code
-# on Haiku and the real HOME. SCRATCH must then be under a trusted root.
+# on Haiku and the real HOME, as sessions: a task's folder must be under a trusted
+# root, and starting there runs agent-trust on the real files. So each begins at
+# the trust prompt, which the script must see and the test answers. SCRATCH must
+# not be under a trusted root.
 set -u
-[ $# -ge 2 ] || { sed -n '2,19p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,22p' "$0"; exit 2; }
 mkdir -p "$1"; base=$(cd "$1" && pwd -P); what=$2; seconds=${3:-3600}
 here=$(cd "$(dirname "$0")" && pwd -P); dispatch=$(dirname "$here")
 harness=${HARNESS:-slow}
@@ -24,7 +27,7 @@ bad=0
 
 ok() { echo "ok    $*"; }
 fail() { echo "FAIL  $*"; bad=1; }
-is() { if [ "$2" = "$3" ]; then ok "$1: $2"; else fail "$1: want '$3', got '$2'"; fi; }
+is() { if [ -n "$2" ] && [ "$2" = "$3" ]; then ok "$1: $2"; else fail "$1: want '$3', got '$2'"; fi; }
 trex() { "$scr/trex" "$@"; }
 act() { trex do "$@" --json; }
 now() { perl -MTime::HiRes=time -e 'printf "%.1f", time'; }
@@ -55,12 +58,23 @@ start() { # PROMPT [ARG…] -> run id
   if [ "$harness" = slow ]; then
     act dispatch_start cwd="$work" prompt="$prompt" session=lane harness=slow queue=true "$@"
   else
-    act dispatch_start cwd="$work" prompt="$prompt" session=lane harness=claude model=haiku queue=true \
+    act dispatch_start cwd="$work" prompt="$prompt" session=lane harness=claude model=haiku kind=session access=read-only \
       "extra={\"claude\":{\"settings\":\"$scr/hooks.json\"}}" 'allow=["sleep *"]' "$@"
   fi | tee -a "$scr/starts" | jq -r .run
 }
+# Claude Code's trust prompt, if this folder gets one: the script must report it,
+# off the screen.
+trusted() {
+  [ "$harness" = slow ] && return
+  within 30 grep -q -e '"type":"waiting"' -e '"type":"harness"' "$(run_dir "$1")/events.jsonl" >/dev/null
+  if ! has_line "$1" waiting; then echo "      no trust prompt: this folder is trusted already"; return; fi
+  within 5 in_state "$1" waiting >/dev/null; is "it waits for" "$(get "$1" .waiting.kind)" trust
+  sleep 2; trex send-key -b "$(get "$1" .block)" down; sleep 0.5; trex send-key -b "$(get "$1" .block)" enter
+  t=$(within 10 has_line "$1" answered) && ok "answered after $t" || fail "its answer was not seen"
+}
 message() { act dispatch_send run="$1" text="$2" | jq -r .msg; }
 answered() { [ "$(get "$1" ".messages[] | select(.msg == \"$2\").status")" = delivered ]; }
+quiet() { [ "$(get "$1" '"\(.state) \(.queue.waiting) \(.queue.typed)"')" = "$finished 0 0" ]; }
 show() { jq -r '[.t[11:19], .src, .type, (.state // .to // .why // .reason // .source // "")] | join(" ")' "$(run_dir "$1")/events.jsonl" | sed 's/^/      /'; }
 
 serve() { # the server, with nothing of the pane this was started from
@@ -73,12 +87,15 @@ serve() { # the server, with nothing of the pane this was started from
       DISPATCH_TEST_ADAPTERS="$scr/adapters" REX_SERVER="unix://$scr/sock"
     exec rex server run --listen "$REX_SERVER" --state-dir "$scr/state" --config "$scr/init.lua"
   ) >>"$scr/server.log" 2>&1 &
+  server=$!
   within 10 trex whoami >/dev/null || { echo "no server: $scr/server.log"; exit 1; }
 }
 
+stop() { kill "$server" 2>/dev/null; } # as `rex server stop` does
+
 up() {
   scr=$(mktemp -d "$base/XXXX"); work=$scr/home/work; echo "      in $scr"
-  trap 'trex server stop >/dev/null 2>&1' EXIT
+  trap stop EXIT
   trap 'exit 1' INT TERM
   mkdir -p "$scr/state" "$scr/dispatch" "$scr/runtime" "$work" "$scr/home/.bin" "$scr/home/.config/agents" "$scr/adapters" "$scr/app/bin"
   : >"$scr/home/.zshrc"; : >"$scr/home/.zprofile"; : >"$scr/home/.bash_profile"
@@ -94,18 +111,21 @@ dofile("$dispatch/init.lua")
 rex.exec.start({ "$dispatch/keeper.sh" }, { detach = true, stdout = false, stderr = false })
 LUA
   stand_in
+  # A folder Claude Code has not been told to trust.
+  [ "$harness" = slow ] || work=$(mktemp -d /private/tmp/dispatch-l5-work.XXXXXX)
   # The reporter's hooks, for Claude Code runs of this test only.
   [ "$harness" = slow ] ||
     sed "s|\$HOME/.bin/dispatch-hook|$(cd "$dispatch/../../../.bin" && pwd)/dispatch-hook|" "$dispatch/install/claude-hooks.json" >"$scr/hooks.json"
   serve
   trex session new lane >/dev/null
-  echo "      the script listens after $(within 15 test -s "$scr/dispatch/daemon.json")"
+  t=$(within 15 test -s "$scr/dispatch/daemon.json") || { echo "the script never listened: $scr/server.log"; exit 1; }
+  echo "      the script listens after $t"
 }
 
 ours() { pgrep -f "$scr/" | while read -r p; do ps -o pid=,command= -p "$p"; done | grep -v "l5-live"; }
 none_left() { [ -z "$(ours)" ]; }
 down() {
-  trex server stop >/dev/null 2>&1
+  stop
   t=$(within 15 none_left) && ok "the server stopped; nothing of it runs after $t" || { fail "left running:"; ours; }
 }
 
@@ -177,15 +197,17 @@ PERL
 
 t_kill() {
   echo "== the script killed while a run works"
-  up; r=$(start "$FIRST"); echo "      working after $(within 30 in_state "$r" working)"
+  up; r=$(start "$FIRST"); trusted "$r"; echo "      working after $(within 30 in_state "$r" working)"
   old=$(script_pid); is "daemon.json's pid is the keeper's child" "$old" "$(cat "$scr/dispatch/daemon.lock/script")"
   message "$r" "$SECOND" >/dev/null; kill -9 "$old"
   t=$(within 15 new_script "$old") && ok "killed as a message was queued; back after $t" || fail "not back"
   old=$(script_pid); kill -9 "$old"; message "$r" "$THIRD" >/dev/null
   t=$(within 25 new_script "$old") && ok "killed again, a message queued while it was down; back after $t" || fail "not back"
-  t=$(within 120 in_state "$r" done) && ok "the run finished after $t" || fail "the run is $(state "$r")"
+  if [ "$harness" = slow ]; then finished=done; else finished=idle; fi
+  t=$(within 120 in_state "$r" $finished) && within 60 quiet "$r" >/dev/null && ok "the run finished after $t" || fail "the run is $(state "$r")"
   if [ "$harness" = slow ]; then is "messages the harness took (the first and two)" "$(received "$r")" 3; fi
   is "typed" "$(lines "$r" msg_typed)" 2; is "confirmed" "$(lines "$r" msg_delivered)" 2
+  if [ "$harness" != slow ]; then show "$r"; down; return; fi
   within 20 has_line "$r" pane_closed >/dev/null || fail "its tab was not closed"
   within 5 not_open "$r" >/dev/null && ok "wound up" || fail "still in index/open"
   show "$r"; down
@@ -216,7 +238,7 @@ t_timeout() {
 
 t_messages() {
   echo "== messages"
-  up; r=$(start "$FIRST" kind=session); within 30 in_state "$r" working >/dev/null
+  up; r=$(start "$FIRST" $session); trusted "$r"; within 30 in_state "$r" working >/dev/null
   m=$(message "$r" "$SECOND"); t=$(within 60 answered "$r" "$m") && ok "mid-turn: confirmed after $t" || fail "mid-turn: not confirmed"
   within 60 in_state "$r" idle >/dev/null || fail "not idle"
   if [ "$harness" != slow ]; then show "$r"; down; return; fi
@@ -256,16 +278,22 @@ t_beat() {
 
 t_restart() {
   echo "== the server stopped mid-run and started again"
-  up; r=$(start "$LONG" timeout=3m); within 40 in_state "$r" working >/dev/null || fail "not working"
+  up; r=$(start "$LONG" timeout=3m); trusted "$r"; within 40 in_state "$r" working >/dev/null || fail "not working"
   [ "$harness" = slow ] || sleep 6
-  b=$(get "$r" .block); n=$(wc -l <"$(run_dir "$r")/events.jsonl"); trex server stop >/dev/null
+  b=$(get "$r" .block); n=$(wc -l <"$(run_dir "$r")/events.jsonl"); stop
   t=$(within 15 test ! -e "$scr/dispatch/daemon.lock") && ok "the keeper stopped $t after the server" || fail "the keeper outlived the server"
   echo "      written as the server went down:"; show "$r" | tail -n +$((n + 1))
   serve; echo "      a script listens after $(within 15 test -e "$scr/dispatch/daemon.lock/script")"
   sleep 12; echo "      12 s later: $(state "$r"), pane $(get "$r" .block) (was $b)"
   trex capture -b "$b" --trim | tail -15 | sed 's/^/      | /'
-  t=$(within 200 ended "$r"); echo "      ended as $(state "$r") after $t"
-  sleep 15; show "$r"; tail_daemon; down
+  if in_state "$r" idle; then
+    # Rex started the harness again and its turn is lost: a message carries it on.
+    m=$(message "$r" "$SECOND"); t=$(within 60 answered "$r" "$m") && within 60 in_state "$r" idle >/dev/null &&
+      ok "a message is taken after $t, and its turn finishes" || fail "the conversation does not go on"
+  else
+    within 60 ended "$r" >/dev/null; is "nothing starts this harness again, so it ends as" "$(state "$r")" "gone(vanished)"
+  fi
+  show "$r"; tail_daemon; down
 }
 
 cpu() { ps -o time= -p "$1" | tr -d ' '; }
@@ -305,9 +333,9 @@ t_idle() {
 }
 
 if [ "$harness" = slow ]; then
-  FIRST="work 12" SECOND="work 1 second" THIRD="work 1 third" LONG="work 30"
+  session="kind=session" FIRST="work 12" SECOND="work 1 second" THIRD="work 1 third" LONG="work 30"
 else
-  FIRST="Run the shell command: sleep 12. Then answer with the word one." SECOND="Answer with the word two." THIRD="Answer with the word three."
+  session="" FIRST="Run the shell command: sleep 12. Then answer with the word one." SECOND="Answer with the word two." THIRD="Answer with the word three."
   LONG="Run the shell command: sleep 40. Then answer with the word finished."
 fi
 ACTIVE=8
