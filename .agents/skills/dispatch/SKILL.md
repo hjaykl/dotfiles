@@ -81,7 +81,7 @@ The agent that gets it starts from nothing: it hasn't seen this conversation, an
 - **Say what "fine" and "a problem" look like for this job**, with the numbers: "over 85% full", not "nearly full". The agent's verdict is the job's result.
 - **Say what to report**: which names, counts or figures.
 - **One job, one question.** The job finds work; it doesn't do it.
-- **Leave out how to report.** Every job's prompt automatically gets a closing note: finish by running `dispatch done --ok "<one line>"` or `dispatch done --problem "<one line>"`, and file any work found with `issue new` instead of doing it.
+- **Leave out how to report.** Every job's prompt automatically gets a closing note: finish by running `dispatch done --ok "<one line>"` or `dispatch done --problem "<one line>"`, and file any work found with `issue new` (where that command exists; elsewhere, name it in the summary) instead of doing it.
 - **No secrets**, in the prompt or anywhere else in a job. They are committed to git.
 
 ## Look at and change jobs
