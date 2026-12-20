@@ -11,3 +11,6 @@
 
 # The board tools install their two packages here (npm ci in board/): generated.
 /board/node_modules/
+
+# The dispatcher's profiles: on the mini a link into the jobs repo (~/Dev/jobs), per machine
+.config/agents/profiles.json
