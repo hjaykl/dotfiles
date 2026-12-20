@@ -431,3 +431,33 @@ dofile((os.getenv("HOME") or "") .. "/.config/rex/board/board.lua")
 -- see them across branches and PRs (cmd+shift+f). agents/init.lua
 -- explains them.
 dofile((os.getenv("HOME") or "") .. "/.config/rex/agents/init.lua")
+
+-- The dispatcher (~/.config/rex/dispatch): one way to run an agent in a tab
+-- and learn what became of it, for scheduled jobs, the `dispatch` command and
+-- any agent (the `dispatch` skill). Its actions (dispatch_*) load here. The
+-- waiting and the timers are its listening script's (dispatch/daemon.lua),
+-- which has no tab: keeper.sh keeps it running for as long as the server
+-- runs, and runs `dispatch tick` each minute. This starts the keeper,
+-- detached, each time the file loads; all but the first find its lock held
+-- and stop. Both logs: ~/.local/state/dispatch/daemon.log. Each in a pcall:
+-- a broken dispatcher is no reason to stop loading the rest of this file.
+do
+  local home = os.getenv("HOME") or ""
+  local ok, err = pcall(dofile, home .. "/.config/rex/dispatch/init.lua")
+  if not ok then
+    io.stderr:write("dispatch: not loaded: " .. tostring(err) .. "\n")
+  elseif rex.exec and rex.exec.start then
+    local rex_dir = home .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS"
+    pcall(rex.exec.start, { home .. "/.config/rex/dispatch/keeper.sh" }, {
+      detach = true,
+      stdout = false,
+      stderr = false,
+      env = {
+        PATH = rex_dir .. ":" .. home .. "/.bin:" .. home .. "/.local/bin:/opt/homebrew/bin:/usr/bin:/bin",
+        REX_SESSION = false,
+        REX_BLOCK = false,
+        REX_CLIENT = false,
+      },
+    })
+  end
+end
