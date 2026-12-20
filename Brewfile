@@ -26,6 +26,9 @@ brew "tree-sitter-cli"
 # Bootstrap
 brew "stow"
 
+# GitHub CLI: the board's pull-request stage and agents' GitHub work
+brew "gh"
+
 # GUI apps with configs in this repo
 cask "ghostty"
 cask "nikitabobko/tap/aerospace"
