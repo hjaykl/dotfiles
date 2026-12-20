@@ -66,9 +66,9 @@ end
 
 -- A popup: a floating layer over the window that runs one command and
 -- disappears when it exits. `command` is an argv list, or a function of the
--- focused process that returns one. `margin` is how far the layer sits from
--- the window's edges, as { vertical, horizontal } fractions of its height
--- and width.
+-- focused process and the action's context that returns one. `margin` is how
+-- far the layer sits from the window's edges, as { vertical, horizontal }
+-- fractions of its height and width.
 --
 -- Its key is a toggle: pressed while the popup is open, it closes it.
 
@@ -95,7 +95,7 @@ local function open_popup(ctx, name, title, command, margin)
   local foreground = focused_process(ctx)
   local argv = command
   if type(command) == "function" then
-    argv = command(foreground)
+    argv = command(foreground, ctx)
   end
   -- REX_CLIENT: rex commands the popup runs (such as switching session)
   -- act on the app the key was pressed in.
@@ -260,7 +260,18 @@ popup("lazygit", "Lazygit", "cmd+g", { "lazygit" }, { 0.05, 0.04 })
 -- its runner (a background tab in the session "board", started below) posts
 -- agents' replies, so closing the popup misses nothing and any number of
 -- screens can be open.
-popup("board", "Board", "cmd+j", { "sh", "-c", 'exec "$HOME/Dev/board-screen/bin/board-screen"' }, { 0.04, 0.03 })
+--
+-- BOARD_FROM is the pane the key was pressed in: v2 of the screen (its
+-- docs/proposals/v2.md) opens on the issue whose agent runs there, so coming
+-- back from an agent's chat lands on its card. v1 ignores it.
+popup("board", "Board", "cmd+j", function(_, ctx)
+  local argv = { "sh", "-c", 'exec "$HOME/Dev/board-screen/bin/board-screen"' }
+  if ctx.block_id then
+    table.insert(argv, 1, "env")
+    table.insert(argv, 2, "BOARD_FROM=" .. ctx.block_id)
+  end
+  return argv
+end, { 0.04, 0.03 })
 
 -- The board's runner (~/Dev/board-screen): it posts agents' replies, runs
 -- reviews and lands approvals, so it must be up whenever Rex is, screen open
