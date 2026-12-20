@@ -1,0 +1,7 @@
+{"t":"2026-12-18T23:05:35.200Z","run":"1218-2305-cc03","src":"action","type":"created","kind":"session","owner":"lead:block:01a2-lead","label":"1218-2305-cc03","harness":"claude","model":"haiku","cwd":"/tmp/probe/work","access":"write","report":"none","keep_tab":"always"}
+{"t":"2026-12-18T23:05:35.400Z","run":"1218-2305-cc03","src":"action","type":"started","block":"block:01a28b67-53fa-773f-b912-a0d9dceed7a0","session":"session:00000000-0000-7000-8000-00000000000a","window":"window:00000000-0000-7000-8000-00000000000b","command":"(the harness's command line)","prompt_hash":"8a138a216dfeb10c"}
+{"t":"2026-12-18T23:05:36Z","run":"1218-2305-cc03","src":"hook","type":"harness","conversation":"ad15cb08-d83a-4d19-b792-18596650f260","transcript":"/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl","model":"claude-haiku-5-5","source":"startup","cwd":"/tmp/probe/cc3"}
+{"t":"2026-12-18T23:05:36.937494Z","run":"1218-2305-cc03","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T23:05:37Z","run":"1218-2305-cc03","src":"hook","type":"prompt","hash":"8a138a216dfeb10c","bytes":62,"preview":"Run exactly this shell command: touch b.txt Then reply DONE."}
+{"t":"2026-12-18T23:05:38Z","run":"1218-2305-cc03","src":"hook","type":"waiting","kind":"permission","text":"Bash: touch b.txt","via":"request"}
+{"t":"2026-12-18T23:05:38.180293Z","run":"1218-2305-cc03","src":"rex","type":"status","state":"blocked","kind":"permission","text":"approve Bash: touch b.txt"}

@@ -1,0 +1,65 @@
+[
+  {
+    "text": "Reply with exactly: PONG",
+    "norm": "Reply with exactly: PONG",
+    "hash": "0fb5aed1b51b28b0",
+    "bytes": 24,
+    "preview": "Reply with exactly: PONG"
+  },
+  {
+    "text": "  two spaces before, newline after\n",
+    "norm": "two spaces before, newline after",
+    "hash": "51c6bd9845ab93d0",
+    "bytes": 35,
+    "preview": "two spaces before, newline after"
+  },
+  {
+    "text": "line one\r\nline two\r\n\r\n",
+    "norm": "line one\nline two",
+    "hash": "b6858b03a6cae635",
+    "bytes": 22,
+    "preview": "line one line two"
+  },
+  {
+    "text": "\n\n\ttabbed\t\n",
+    "norm": "tabbed",
+    "hash": "818c7d220a1bca5f",
+    "bytes": 11,
+    "preview": "tabbed"
+  },
+  {
+    "text": "naïve café — 日本語 🙂",
+    "norm": "naïve café — 日本語 🙂",
+    "hash": "2b8fd90c6235d460",
+    "bytes": 31,
+    "preview": "naïve café — 日本語 🙂"
+  },
+  {
+    "text": "Before you finish, say how it went: run `dispatch done --ok \"<one line>\"` or `dispatch done --problem \"<one line>\"`.",
+    "norm": "Before you finish, say how it went: run `dispatch done --ok \"<one line>\"` or `dispatch done --problem \"<one line>\"`.",
+    "hash": "bcda9e1f671a861d",
+    "bytes": 116,
+    "preview": "Before you finish, say how it went: run `dispatch done --ok \"<one line>\"` or `dispatch done --problem \"<one line>\"`."
+  },
+  {
+    "text": "a\n\n\nb   c\td",
+    "norm": "a\n\n\nb   c\td",
+    "hash": "a7b3cbd4cc907d84",
+    "bytes": 11,
+    "preview": "a b c d"
+  },
+  {
+    "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "norm": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "hash": "0d4e2ca9e9cbced7",
+    "bytes": 300,
+    "preview": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  {
+    "text": "",
+    "norm": "",
+    "hash": "e3b0c44298fc1c14",
+    "bytes": 0,
+    "preview": ""
+  }
+]

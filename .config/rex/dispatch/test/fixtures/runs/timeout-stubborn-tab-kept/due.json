@@ -1,0 +1,47 @@
+[
+  {
+    "after": 5,
+    "now": 1797584460.2,
+    "lines": [
+      {
+        "type": "verdict",
+        "to": "failed",
+        "reason": "timeout",
+        "rule": "timeout",
+        "seen": 5
+      }
+    ],
+    "ops": [],
+    "next": null
+  },
+  {
+    "after": 6,
+    "now": 1797584460.3,
+    "lines": [],
+    "ops": [
+      {
+        "op": "exit"
+      }
+    ],
+    "next": null
+  },
+  {
+    "after": 7,
+    "now": 1797584470.4,
+    "lines": [],
+    "ops": [
+      {
+        "op": "exit",
+        "force": true
+      }
+    ],
+    "next": null
+  },
+  {
+    "after": 9,
+    "now": 1797584490,
+    "lines": [],
+    "ops": [],
+    "next": null
+  }
+]

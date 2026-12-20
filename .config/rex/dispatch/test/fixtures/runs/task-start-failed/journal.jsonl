@@ -1,0 +1,3 @@
+{"t":"2026-12-18T09:00:00.000Z","run":"1218-0900-stf1","src":"action","type":"created","kind":"task","owner":"cli","label":"1218-0900-stf1","harness":"claude","model":"haiku","cwd":"/tmp/probe/work","access":"read-only","report":"none","keep_tab":"on-failure","timeout_s":1800,"wait_limit_s":600}
+{"t":"2026-12-18T09:00:00.200Z","run":"1218-0900-stf1","src":"action","type":"started","block":"block:00000000-0000-7000-8000-0000000000c1","session":"session:00000000-0000-7000-8000-00000000000a","window":"window:00000000-0000-7000-8000-00000000000b","command":"(the harness's command line)","prompt_hash":"f003de2811502757"}
+{"t":"2026-12-18T09:01:00.200Z","run":"1218-0900-stf1","src":"daemon","type":"verdict","to":"failed","reason":"start","rule":"start","seen":2}

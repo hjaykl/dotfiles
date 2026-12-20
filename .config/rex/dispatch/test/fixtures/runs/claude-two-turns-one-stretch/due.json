@@ -1,0 +1,35 @@
+[
+  {
+    "after": 8,
+    "now": 1797635140.1,
+    "lines": [
+      {
+        "type": "msg_stuck",
+        "msg": "m-000001",
+        "why": "waiting"
+      }
+    ],
+    "ops": [],
+    "next": null
+  },
+  {
+    "after": 13,
+    "now": 1797635159,
+    "lines": [],
+    "ops": [],
+    "next": null
+  },
+  {
+    "after": 16,
+    "now": 1797635200.2,
+    "lines": [],
+    "ops": [
+      {
+        "op": "deliver",
+        "msg": "m-000002",
+        "stuck_after": 1797635500
+      }
+    ],
+    "next": null
+  }
+]

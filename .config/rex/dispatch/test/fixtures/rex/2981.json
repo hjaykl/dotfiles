@@ -1,0 +1,374 @@
+{
+  "block": "block:01a28b6a-1a8b-7979-b45b-6fdac1792981",
+  "steps": [
+    {
+      "n": 31,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [
+            {
+              "owner": {
+                "pid": 63853,
+                "name": "node"
+              },
+              "program": "pi",
+              "cwd": "/tmp/probe/pi1",
+              "reported_at": "2026-12-18T23:08:39Z",
+              "chosen": true,
+              "trusted": true,
+              "rule": "pi"
+            }
+          ],
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 32,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:08:39.486494Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "working"
+      }
+    },
+    {
+      "n": 33,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "prompt"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 34,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:08:39.537869Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 35,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "prompt"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 36,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:08:40.496489Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 37,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "done",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:08:40.498116Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "done"
+      }
+    },
+    {
+      "n": 38,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:09:05.362798Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "working"
+      }
+    },
+    {
+      "n": 39,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "prompt"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 40,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:09:05.390261Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 41,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "done",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:09:07.166116Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "done"
+      }
+    },
+    {
+      "n": 42,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:09:07.723894Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "working"
+      }
+    },
+    {
+      "n": 43,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "prompt"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 44,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:09:07.726219Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 45,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "prompt"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 46,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:09:08.226494Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 47,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "done",
+            "app": "pi",
+            "effective_app": "pi",
+            "updated_at": "2026-12-18T23:09:08.239589Z",
+            "owner": {
+              "pid": 63853,
+              "name": "node"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "done"
+      }
+    },
+    {
+      "n": 48,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "clear"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "none",
+        "why": "clear"
+      }
+    },
+    {
+      "n": 49,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [],
+          "reason": "clear"
+        }
+      },
+      "line": {
+        "type": "harness_exited",
+        "reason": "clear"
+      }
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "run": "1218-0900-stf1",
+  "state": "failed",
+  "reason": "start",
+  "outcome": null,
+  "summary": null,
+  "undeclared": false,
+  "answer_file": null,
+  "started": "2026-12-18T09:00:00.200Z",
+  "ended": "2026-12-18T09:01:00.200Z",
+  "seconds": 60,
+  "turns": 0,
+  "cost": null,
+  "conversation": null,
+  "transcript": null
+}

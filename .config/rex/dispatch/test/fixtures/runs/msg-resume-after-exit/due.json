@@ -1,0 +1,20 @@
+[
+  {
+    "after": 9,
+    "now": 1797585000.1,
+    "lines": [
+      {
+        "type": "msg_stuck",
+        "msg": "m-000001",
+        "why": "exited"
+      }
+    ],
+    "ops": [
+      {
+        "op": "resume",
+        "msg": "m-000001"
+      }
+    ],
+    "next": null
+  }
+]

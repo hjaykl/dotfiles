@@ -1,0 +1,130 @@
+{
+  "block": "block:01a28b67-53ae-774b-afab-c8e8277495b3",
+  "steps": [
+    {
+      "n": 3,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [
+            {
+              "owner": {
+                "pid": 97689,
+                "name": "claude"
+              },
+              "program": "claude",
+              "cwd": "/tmp/probe/cc2",
+              "reported_at": "2026-12-18T23:05:36Z",
+              "chosen": true,
+              "trusted": true,
+              "rule": "claude"
+            }
+          ],
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 6,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:05:37.625139Z",
+            "owner": {
+              "pid": 97689,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "working"
+      }
+    },
+    {
+      "n": 9,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "working",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "msg": "Listing files in current directory",
+            "updated_at": "2026-12-18T23:05:38.733141Z",
+            "owner": {
+              "pid": 97689,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": null
+    },
+    {
+      "n": 10,
+      "event": {
+        "name": "program_status_changed",
+        "payload": {
+          "id": "",
+          "record": {
+            "state": "done",
+            "app": "claude-code",
+            "effective_app": "claude-code",
+            "updated_at": "2026-12-18T23:05:42.911173Z",
+            "owner": {
+              "pid": 97689,
+              "name": "claude"
+            }
+          },
+          "reason": "report"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "done"
+      }
+    },
+    {
+      "n": 27,
+      "event": {
+        "name": "program_status_removed",
+        "payload": {
+          "ids": [
+            ""
+          ],
+          "reason": "clear"
+        }
+      },
+      "line": {
+        "type": "status",
+        "state": "none",
+        "why": "clear"
+      }
+    },
+    {
+      "n": 30,
+      "event": {
+        "name": "program_resume_changed",
+        "payload": {
+          "records": [],
+          "reason": "owner_exited"
+        }
+      },
+      "line": {
+        "type": "harness_exited",
+        "reason": "owner_exited"
+      }
+    }
+  ]
+}

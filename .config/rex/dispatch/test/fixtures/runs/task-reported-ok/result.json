@@ -1,0 +1,16 @@
+{
+  "run": "1218-0900-rok1",
+  "state": "done",
+  "reason": null,
+  "outcome": "ok",
+  "summary": "all 31 containers healthy, 212 GB free",
+  "undeclared": false,
+  "answer_file": "answer.md",
+  "started": "2026-12-18T09:00:00.200Z",
+  "ended": "2026-12-18T09:00:23.100Z",
+  "seconds": 23,
+  "turns": 1,
+  "cost": null,
+  "conversation": "9b2c1f00-0000-4000-8000-000000000001",
+  "transcript": "/Users/me/.claude/projects/-tmp-probe-work/9b2c1f00.jsonl"
+}

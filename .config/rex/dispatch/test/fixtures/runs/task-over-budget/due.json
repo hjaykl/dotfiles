@@ -1,0 +1,34 @@
+[
+  {
+    "after": 9,
+    "now": 1797584431,
+    "lines": [
+      {
+        "type": "verdict",
+        "to": "failed",
+        "reason": "budget",
+        "rule": "budget",
+        "seen": 9
+      }
+    ],
+    "ops": [],
+    "next": 1797586200.2
+  },
+  {
+    "after": 10,
+    "now": 1797584431.1,
+    "lines": [
+      {
+        "type": "msg_stuck",
+        "msg": "m-000001",
+        "why": "exited"
+      }
+    ],
+    "ops": [
+      {
+        "op": "exit"
+      }
+    ],
+    "next": null
+  }
+]

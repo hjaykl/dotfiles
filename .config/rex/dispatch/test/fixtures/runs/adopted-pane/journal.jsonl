@@ -1,0 +1,5 @@
+{"t":"2026-12-18T09:00:00.000Z","run":"1218-0900-adp1","src":"action","type":"created","kind":"session","owner":"lead:block:01a2-lead","label":"1218-0900-adp1","harness":"claude","model":"haiku","cwd":"/tmp/probe/work","access":"write","report":"none","keep_tab":"always"}
+{"t":"2026-12-18T09:00:00.100Z","run":"1218-0900-adp1","src":"action","type":"adopted","block":"block:00000000-0000-7000-8000-0000000000c1","session":"session:00000000-0000-7000-8000-00000000000a","window":"window:00000000-0000-7000-8000-00000000000b"}
+{"t":"2026-12-18T09:00:00.200Z","run":"1218-0900-adp1","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T09:00:30.000Z","run":"1218-0900-adp1","src":"hook","type":"turn_ended","answer":"answer.md","bytes":5,"preview":"Done.","background":0}
+{"t":"2026-12-18T09:10:00.000Z","run":"1218-0900-adp1","src":"rex","type":"pane_closed"}

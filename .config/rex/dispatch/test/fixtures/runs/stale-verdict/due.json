@@ -1,0 +1,16 @@
+[
+  {
+    "after": 6,
+    "now": 1797584412.1,
+    "lines": [
+      {
+        "type": "verdict",
+        "to": "done",
+        "rule": "settled",
+        "seen": 6
+      }
+    ],
+    "ops": [],
+    "next": 1797586200.2
+  }
+]

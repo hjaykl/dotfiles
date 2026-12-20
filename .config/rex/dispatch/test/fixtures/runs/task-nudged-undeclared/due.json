@@ -1,0 +1,41 @@
+[
+  {
+    "after": 7,
+    "now": 1797584423.1,
+    "lines": [],
+    "ops": [
+      {
+        "op": "nudge"
+      }
+    ],
+    "next": 1797586200.2
+  },
+  {
+    "after": 8,
+    "now": 1797584423.3,
+    "lines": [],
+    "ops": [
+      {
+        "op": "deliver",
+        "msg": "m-000001",
+        "stuck_after": 1797584723.1
+      }
+    ],
+    "next": 1797586200.2
+  },
+  {
+    "after": 13,
+    "now": 1797584428.1,
+    "lines": [
+      {
+        "type": "verdict",
+        "to": "done",
+        "rule": "settled",
+        "seen": 13,
+        "undeclared": true
+      }
+    ],
+    "ops": [],
+    "next": 1797586200.2
+  }
+]

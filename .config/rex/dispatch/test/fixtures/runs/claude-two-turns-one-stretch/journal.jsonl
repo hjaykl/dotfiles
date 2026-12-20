@@ -1,0 +1,21 @@
+{"t":"2026-12-18T23:05:35.200Z","run":"1218-2305-cc03","src":"action","type":"created","kind":"session","owner":"lead:block:01a2-lead","label":"1218-2305-cc03","harness":"claude","model":"haiku","cwd":"/tmp/probe/work","access":"write","report":"none","keep_tab":"always"}
+{"t":"2026-12-18T23:05:35.400Z","run":"1218-2305-cc03","src":"action","type":"started","block":"block:01a28b67-53fa-773f-b912-a0d9dceed7a0","session":"session:00000000-0000-7000-8000-00000000000a","window":"window:00000000-0000-7000-8000-00000000000b","command":"(the harness's command line)","prompt_hash":"8a138a216dfeb10c"}
+{"t":"2026-12-18T23:05:36Z","run":"1218-2305-cc03","src":"hook","type":"harness","conversation":"ad15cb08-d83a-4d19-b792-18596650f260","transcript":"/Users/me/.claude/projects/-tmp-probe-cc3/ad15cb08-d83a-4d19-b792-18596650f260.jsonl","model":"claude-haiku-5-5","source":"startup","cwd":"/tmp/probe/cc3"}
+{"t":"2026-12-18T23:05:36.937494Z","run":"1218-2305-cc03","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T23:05:37Z","run":"1218-2305-cc03","src":"hook","type":"prompt","hash":"8a138a216dfeb10c","bytes":62,"preview":"Run exactly this shell command: touch b.txt Then reply DONE."}
+{"t":"2026-12-18T23:05:38Z","run":"1218-2305-cc03","src":"hook","type":"waiting","kind":"permission","text":"Bash: touch b.txt","via":"request"}
+{"t":"2026-12-18T23:05:38.180293Z","run":"1218-2305-cc03","src":"rex","type":"status","state":"blocked","kind":"permission","text":"approve Bash: touch b.txt"}
+{"t":"2026-12-18T23:05:40.000Z","run":"1218-2305-cc03","src":"action","type":"msg_queued","msg":"m-000001","hash":"9d83ff719dded6f2","bytes":14}
+{"t":"2026-12-18T23:05:40.100Z","run":"1218-2305-cc03","src":"daemon","type":"msg_stuck","msg":"m-000001","why":"waiting"}
+{"t":"2026-12-18T23:05:44Z","run":"1218-2305-cc03","src":"hook","type":"waiting","kind":"permission","text":"Claude needs your permission","via":"notification"}
+{"t":"2026-12-18T23:05:50.000Z","run":"1218-2305-cc03","src":"action","type":"msg_cancelled","msg":"m-000001"}
+{"t":"2026-12-18T23:05:58Z","run":"1218-2305-cc03","src":"hook","type":"interrupted","by":"user","reason":"permission_denied"}
+{"t":"2026-12-18T23:05:58.314824Z","run":"1218-2305-cc03","src":"rex","type":"status","state":"idle"}
+{"t":"2026-12-18T23:06:39Z","run":"1218-2305-cc03","src":"hook","type":"prompt","hash":"5cc19774ca2bfbf2","bytes":116,"preview":"Count slowly from 1 to 25, one number per line, with a one-sentence fun fact after each number, then reply FINISHED."}
+{"t":"2026-12-18T23:06:39.004702Z","run":"1218-2305-cc03","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T23:06:40.000Z","run":"1218-2305-cc03","src":"action","type":"msg_queued","msg":"m-000002","hash":"40be7fbe47a65f8d","bytes":46}
+{"t":"2026-12-18T23:06:40.200Z","run":"1218-2305-cc03","src":"daemon","type":"msg_typed","msg":"m-000002","how":"typed"}
+{"t":"2026-12-18T23:06:41Z","run":"1218-2305-cc03","src":"hook","type":"prompt","hash":"40be7fbe47a65f8d","bytes":46,"preview":"After that, also reply with exactly: QUEUED-OK"}
+{"t":"2026-12-18T23:06:48Z","run":"1218-2305-cc03","src":"hook","type":"turn_ended","answer":"answer.md","bytes":2095,"preview":"1 - Honey found in ancient Egyptian tombs has been tasted by archaeologists and was still edible because honey barely sp","background":0}
+{"t":"2026-12-18T23:06:49Z","run":"1218-2305-cc03","src":"hook","type":"turn_ended","answer":"answer.md","bytes":9,"preview":"QUEUED-OK","background":0}
+{"t":"2026-12-18T23:06:49.825572Z","run":"1218-2305-cc03","src":"rex","type":"status","state":"done"}

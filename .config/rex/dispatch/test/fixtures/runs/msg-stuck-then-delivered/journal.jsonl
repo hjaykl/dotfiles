@@ -1,0 +1,11 @@
+{"t":"2026-12-18T09:00:00.000Z","run":"1218-0900-drf1","src":"action","type":"created","kind":"session","owner":"cli","label":"1218-0900-drf1","harness":"claude","model":"haiku","cwd":"/tmp/probe/work","access":"write","report":"none","keep_tab":"always"}
+{"t":"2026-12-18T09:00:00.200Z","run":"1218-0900-drf1","src":"action","type":"started","block":"block:00000000-0000-7000-8000-0000000000c1","session":"session:00000000-0000-7000-8000-00000000000a","window":"window:00000000-0000-7000-8000-00000000000b","command":"(the harness's command line)","prompt_hash":"f003de2811502757"}
+{"t":"2026-12-18T09:00:01.000Z","run":"1218-0900-drf1","src":"hook","type":"harness","conversation":"9b2c1f00-0000-4000-8000-000000000001","transcript":"/Users/me/.claude/projects/-tmp-probe-work/9b2c1f00.jsonl","model":"claude-haiku-5-5","source":"startup","cwd":"/tmp/probe/work"}
+{"t":"2026-12-18T09:00:01.200Z","run":"1218-0900-drf1","src":"hook","type":"prompt","hash":"f003de2811502757","bytes":27,"preview":"Check the thing and report."}
+{"t":"2026-12-18T09:00:01.300Z","run":"1218-0900-drf1","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T09:00:10.000Z","run":"1218-0900-drf1","src":"hook","type":"turn_ended","answer":"answer.md","bytes":6,"preview":"Ready.","background":0}
+{"t":"2026-12-18T09:00:10.100Z","run":"1218-0900-drf1","src":"rex","type":"status","state":"done"}
+{"t":"2026-12-18T09:01:00.000Z","run":"1218-0900-drf1","src":"action","type":"msg_queued","msg":"m-000001","hash":"5891ba625aacb31f","bytes":23}
+{"t":"2026-12-18T09:06:00.100Z","run":"1218-0900-drf1","src":"daemon","type":"msg_stuck","msg":"m-000001","why":"draft"}
+{"t":"2026-12-18T09:07:00.000Z","run":"1218-0900-drf1","src":"daemon","type":"msg_typed","msg":"m-000001","how":"typed"}
+{"t":"2026-12-18T09:07:00.300Z","run":"1218-0900-drf1","src":"hook","type":"prompt","hash":"5891ba625aacb31f","bytes":23,"preview":"Now do the second part."}

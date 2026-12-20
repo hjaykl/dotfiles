@@ -1,0 +1,9 @@
+{"t":"2026-12-18T09:00:00.000Z","run":"1218-0900-stp3","src":"action","type":"created","kind":"task","owner":"cli","label":"1218-0900-stp3","harness":"claude","model":"haiku","cwd":"/tmp/probe/work","access":"read-only","report":"none","keep_tab":"on-failure","timeout_s":60,"wait_limit_s":600}
+{"t":"2026-12-18T09:00:00.200Z","run":"1218-0900-stp3","src":"action","type":"started","block":"block:00000000-0000-7000-8000-0000000000c1","session":"session:00000000-0000-7000-8000-00000000000a","window":"window:00000000-0000-7000-8000-00000000000b","command":"(the harness's command line)","prompt_hash":"f003de2811502757"}
+{"t":"2026-12-18T09:00:01.000Z","run":"1218-0900-stp3","src":"hook","type":"harness","conversation":"9b2c1f00-0000-4000-8000-000000000001","transcript":"/Users/me/.claude/projects/-tmp-probe-work/9b2c1f00.jsonl","model":"claude-haiku-5-5","source":"startup","cwd":"/tmp/probe/work"}
+{"t":"2026-12-18T09:00:01.200Z","run":"1218-0900-stp3","src":"hook","type":"prompt","hash":"f003de2811502757","bytes":27,"preview":"Check the thing and report."}
+{"t":"2026-12-18T09:00:01.300Z","run":"1218-0900-stp3","src":"rex","type":"status","state":"working"}
+{"t":"2026-12-18T09:01:00.200Z","run":"1218-0900-stp3","src":"daemon","type":"verdict","to":"failed","reason":"timeout","rule":"timeout","seen":5}
+{"t":"2026-12-18T09:01:00.300Z","run":"1218-0900-stp3","src":"daemon","type":"exit_requested"}
+{"t":"2026-12-18T09:01:10.400Z","run":"1218-0900-stp3","src":"daemon","type":"exit_requested","force":true}
+{"t":"2026-12-18T09:01:10.900Z","run":"1218-0900-stp3","src":"rex","type":"harness_exited","reason":"ended"}

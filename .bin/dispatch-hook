@@ -1,0 +1,134 @@
+#!/bin/sh
+# Claude Code's reporter for dispatch: called by its hooks with the hook's JSON
+# on standard input, it appends to the journal of the run this session is.
+# Contract: ~/Dev/dispatch/contracts/harness.md ("Which run", "Claude Code").
+#
+# It is installed for every Claude session on the machine, so it first decides,
+# with nothing but shell builtins, whether this session is a run. It prints
+# nothing and exits 0 whatever happens: a broken hook must not break a session.
+exec >/dev/null 2>&1
+trap 'exit 0' EXIT
+
+# A `claude -p` (or an SDK program) started by a run's own agent inherits
+# DISPATCH_RUN; only the Claude in the pane is the run.
+case ${CLAUDE_CODE_ENTRYPOINT-} in sdk-*) exit 0 ;; esac
+
+state=${DISPATCH_STATE:-$HOME/.local/state/dispatch}
+
+# ---- which run: DISPATCH_RUN, else the pane's, else none -------------------
+run=${DISPATCH_RUN-} by_pane=
+case $run in */* | .*) run= ;; esac
+if [ -z "$run" ] || [ ! -d "$state/runs/$run" ]; then
+  [ -n "${REX_BLOCK-}" ] || exit 0
+  index=$state/index/block/${REX_BLOCK#block:}
+  [ -f "$index" ] || exit 0
+  read -r run <"$index"
+  case $run in '' | */* | .*) exit 0 ;; esac
+  [ -d "$state/runs/$run" ] || exit 0
+  by_pane=1
+fi
+dir=$state/runs/$run
+
+# ---- it is a run -----------------------------------------------------------
+PATH=/usr/bin:/bin:$PATH # jq and the rest, without walking a long PATH each time
+json=$(cat)
+
+# Two lines from one jq: "<seq> <event> <session id>", then the journal line
+# (empty when the hook reports nothing). A prompt's hash is added below.
+out=$(printf '%s' "$json" | jq -r --arg run "$run" '
+  # files.md, "Text rules": whitespace runs become one space, none at the ends,
+  # the first n code points. Stops reading once it has n + 1 of them.
+  def preview($n):
+    [limit($n + 1; foreach (tostring | explode[]) as $c ({ sp: true };
+      if $c == 32 or $c == 9 or $c == 10 or $c == 13
+      then (if .sp then .out = null else .out = 32 end | .sp = true)
+      else .out = $c | .sp = false end;
+      .out | values))]
+    | (if length <= $n and .[-1] == 32 then .[:-1] else . end) | .[:$n] | implode;
+  def size: tostring | utf8bytelength;
+  def what: (.tool_input // {}) as $i
+    | first(($i.command, $i.file_path, $i.url, ($i | .[]? | strings)) | values) // "";
+
+  now as $now
+  | (.last_assistant_message // "") as $said
+  | ({
+      SessionStart: { type: "harness", conversation: .session_id, transcript: .transcript_path,
+        model, source: (.source // "startup"), cwd },
+      # When something left in the background finishes, Claude Code starts a turn
+      # by itself with this text as its prompt. Nobody sent it: a turn, no message.
+      UserPromptSubmit: (if .prompt // "" | tostring | startswith("<task-notification>") then { type: "working" }
+        else { type: "prompt", bytes: (.prompt // "" | size), preview: (.prompt // "" | preview(120)) } end),
+      # The agent asking something comes as a request for this tool.
+      PermissionRequest: (if .tool_name == "AskUserQuestion"
+        then { type: "waiting", kind: "question", text: ([.tool_input.questions[]?.question] | join(" / ") | preview(200)) }
+        else { type: "waiting", kind: "permission", text: ("\(.tool_name): \(what)" | preview(200)) } end
+        + { via: "request" }),
+      Notification: (if .notification_type == "permission_prompt"
+        then { type: "waiting", kind: "permission", text: (.message // "" | preview(200)), via: "notification" }
+        else null end),
+      Stop: { type: "turn_ended", answer: "answer.md", bytes: ($said | size), preview: ($said | preview(120)),
+        background: ((.background_tasks // [] | length) + (.session_crons // [] | length)) },
+      StopFailure: { type: "error", message: (.last_assistant_message // .error // "" | preview(300)),
+        code: .error, final: true },
+      Interrupt: { type: "interrupted", by: (.source // "unknown"), reason },
+      SessionEnd: { type: "harness_exited", reason }
+    }[.hook_event_name] | if . then with_entries(select(.value != null)) else . end) as $line
+  | "\($now * 1000000 | floor) \(.hook_event_name | gsub("[^A-Za-z]"; "")) \(.session_id // "-")",
+    (if $line then
+      { t: "\($now | floor | todate | rtrimstr("Z")).\("00\($now * 1000 | floor % 1000)" | .[-3:])Z",
+        run: $run, src: "hook" } + $line
+      # One write, under 4096 bytes: only absurdly long paths could pass it.
+      | if (tojson | utf8bytelength) > 3900 then del(.transcript, .cwd) else . end
+      | tojson
+     else "" end)
+')
+nl='
+'
+case $out in *"$nl"*) line=${out#*"$nl"} ;; *) line= ;; esac # $() drops an empty last line
+set -f
+# shellcheck disable=SC2086  # three words, split on purpose
+set -- ${out%%"$nl"*}
+[ $# = 3 ] || exit 0
+seq=$1 event=$2 conversation=$3
+
+# Found by its pane only: it is the run only if it is the run's conversation.
+if [ -n "$by_pane" ]; then
+  known=
+  read -r known <"$dir/conversation"
+  [ "$known" = "$conversation" ] || exit 0
+fi
+
+# Whole files: written beside the real one, then renamed.
+[ -d "$dir/hook" ] || mkdir -p "$dir/hook"
+tmp=$dir/hook/.$$.tmp
+printf '%s' "$json" >"$tmp" && mv -f "$tmp" "$dir/hook/$seq-$event.json"
+
+[ -n "$line" ] || exit 0
+
+case $event:$line in
+SessionStart:*)
+  printf '%s\n' "$conversation" >"$tmp" && mv -f "$tmp" "$dir/conversation"
+  ;;
+Stop:*)
+  printf '%s' "$json" | jq -j '.last_assistant_message // ""' >"$tmp" && mv -f "$tmp" "$dir/answer.md"
+  ;;
+UserPromptSubmit:*'"type":"prompt"'*)
+  # files.md: CRLF and CR to LF, then blanks off both ends, then SHA-256.
+  hash=$(printf '%s' "$json" | jq -j '
+    def blank: . == 32 or . == 9 or . == 10;
+    .prompt // "" | split("\r\n") | join("\n") | split("\r") | join("\n")
+    | explode as $c | ($c | length) as $n
+    | (first(range(0; $n) | select($c[.] | blank | not)) // $n) as $from
+    | (first(range($n - 1; -1; -1) | select($c[.] | blank | not)) // -1) as $to
+    | if $from > $to then "" else $c[$from:$to + 1] | implode end' | shasum -a 256)
+  hash=${hash%% *}
+  line="{\"hash\":\"${hash%"${hash#????????????????}"}\",${line#?}"
+  ;;
+esac
+
+# cat, not printf: it hands the whole line to the file in one write.
+printf '%s\n' "$line" >"$tmp" && cat "$tmp" >>"$dir/events.jsonl"
+rm -f "$tmp"
+open=$state/index/open/$run
+[ -e "$open" ] || { mkdir -p "$state/index/open" && : >"$open"; }
+exit 0

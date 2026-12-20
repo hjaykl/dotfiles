@@ -1,0 +1,24 @@
+[
+  {
+    "after": 6,
+    "now": 1797584411,
+    "lines": [],
+    "ops": [],
+    "next": 1797584425
+  },
+  {
+    "after": 6,
+    "now": 1797584425.1,
+    "lines": [
+      {
+        "type": "verdict",
+        "to": "gone",
+        "reason": "vanished",
+        "rule": "vanished",
+        "seen": 6
+      }
+    ],
+    "ops": [],
+    "next": 1797586200.2
+  }
+]

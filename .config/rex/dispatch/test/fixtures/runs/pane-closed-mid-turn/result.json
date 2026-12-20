@@ -1,0 +1,16 @@
+{
+  "run": "1218-0900-pcl1",
+  "state": "gone",
+  "reason": "pane_closed",
+  "outcome": null,
+  "summary": null,
+  "undeclared": false,
+  "answer_file": null,
+  "started": "2026-12-18T09:00:00.200Z",
+  "ended": "2026-12-18T09:00:10.000Z",
+  "seconds": 10,
+  "turns": 0,
+  "cost": null,
+  "conversation": "9b2c1f00-0000-4000-8000-000000000001",
+  "transcript": "/Users/me/.claude/projects/-tmp-probe-work/9b2c1f00.jsonl"
+}

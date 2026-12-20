@@ -1,0 +1,45 @@
+[
+  {
+    "after": 9,
+    "now": 1797635321,
+    "lines": [],
+    "ops": [],
+    "next": 1797635322.497
+  },
+  {
+    "after": 9,
+    "now": 1797635322.6,
+    "lines": [
+      {
+        "type": "verdict",
+        "to": "done",
+        "rule": "settled",
+        "seen": 9
+      }
+    ],
+    "ops": [],
+    "next": 1797637118.4
+  },
+  {
+    "after": 10,
+    "now": 1797635322.7,
+    "lines": [],
+    "ops": [
+      {
+        "op": "exit"
+      }
+    ],
+    "next": null
+  },
+  {
+    "after": 12,
+    "now": 1797635323,
+    "lines": [],
+    "ops": [
+      {
+        "op": "close"
+      }
+    ],
+    "next": null
+  }
+]

@@ -1,0 +1,4 @@
+{"t":"2026-12-18T09:00:00.000Z","run":"1218-0900-que1","src":"action","type":"created","kind":"task","owner":"job:lab-check","label":"1218-0900-que1","harness":"claude","model":"haiku","cwd":"/tmp/probe/work","access":"read-only","report":"none","keep_tab":"on-failure","timeout_s":1800,"wait_limit_s":600,"queued":true}
+{"t":"2026-12-18T09:03:00.000Z","run":"1218-0900-que1","src":"daemon","type":"started","block":"block:00000000-0000-7000-8000-0000000000c1","session":"session:00000000-0000-7000-8000-00000000000a","window":"window:00000000-0000-7000-8000-00000000000b","command":"(the harness's command line)","prompt_hash":"f003de2811502757"}
+{"t":"2026-12-18T09:03:01.000Z","run":"1218-0900-que1","src":"hook","type":"harness","conversation":"9b2c1f00-0000-4000-8000-000000000002","source":"startup"}
+{"t":"2026-12-18T09:03:01.200Z","run":"1218-0900-que1","src":"hook","type":"prompt","hash":"f003de2811502757","bytes":27,"preview":"Check the thing and report."}
