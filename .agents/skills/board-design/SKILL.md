@@ -7,6 +7,8 @@ description: Jacob's design brief for his board screen, a TUI (later a web app) 
 
 Jacob runs several coding agents at once (Claude Code and pi, each in a Rex tab). He wants one screen that shows the work, the agents doing it and the conversation around each piece, so he never has to ask an agent "what's in flight?". This brief is the source of truth for that screen. Update it when he decides something, and date the change.
 
+**The north star (Jacob, 2026-12-15).** "An end to end product factory, that enables me to create world class products as a 1-man organisation - which gives me exactly the right level of visibility of what's going on to be able to comprehend it and make decisions", going "through the full process of discovery, research, design, planning, implementation, qa, release etc." The board is his own tool and IP, growing with him beyond any one job. "The day job is a testing ground that it works": the work laptop's board proves each stage on real products, and work code and data never come back into the tool. Judge every feature by two questions: does it move a stage of the factory forward without him, and does it show him exactly enough to understand and decide? Today the board covers planning (partly), implementation, review and landing; discovery, research, design, QA and release are the stages still to build.
+
 **State (2026-12-15):** built and in daily use. The screen and its runner are `~/Dev/board-screen` (its `README.md`, `docs/` and the project skill `.agents/skills/board-screen/SKILL.md` say how it works and how to change it). This brief stays the source of truth for what the screen should be; the repo's docs for what it is. Each section below says whether it is **built**, **decided** (agreed, not built yet) or **proposed** (an idea, not agreed).
 
 ## What is built, and what isn't (2026-12-15)
@@ -70,6 +72,7 @@ He uses Linear at work and wants this to sync with it one day (no official webho
 | Workspace | Workspace | A board: a local one on the work laptop, a shared one for personal work |
 | Team | Team | A channel, e.g. `work/web`, `personal/home`. Prefixes group them (`work/` = all work teams). Access is set per channel |
 | Project | Project | A label `project=<slug>` on issues, plus one thread labelled `kind=project` for its name, description, status and lead (decided 2026-12-14: labels, not channels, because a thread can never change channel and a label can) |
+| Project milestone | Milestone | A reply in the project's thread labelled `kind=milestone` (name, done-when, order, optional target date), and `milestone=<slug>` on its issues (decided 2026-12-15, not built) |
 | Issue | Issue | A task in its team's channel |
 | Sub-issue | Sub-issue | A task labelled `parent=<id>`, with `--needs` where order matters |
 | Status | Column | Task state, plus labels where the board has no state |
@@ -95,7 +98,7 @@ Backlog · Todo · In Progress · In Review · Done (and Canceled, out of sight)
 - **Backlog** is for discussing and refining. Nothing in it moves or starts by itself, even when its blockers finish.
 - **Todo** is committed. An issue there with an assignee starts as soon as it has no open `needs` (at once if it has none); without one it waits to be assigned. Blocked issues may sit in Todo, marked `⊘`.
 - **Assigning is not starting.** `A` sets who does it (a profile); the runner starts the agent when the issue is in Todo and unblocked, and moves it to In Progress. Assigning in Backlog is only a plan.
-- The screen says when work starts ("→ Todo: claude starts now", or "⊘ waits for DEV-106"). The brief of an agent that starts after its blockers carries each blocker's final summary and commits. At most a few agents per project run at once (default 3); the rest wait in Todo, oldest first. A canceled blocker starts nothing. Issue: DEV-366.
+- The screen says when work starts ("→ Todo: claude starts now", or "⊘ waits for DEV-106"). The brief of an agent that starts after its blockers carries each blocker's final summary and commits. At most a few agents per project run at once (default 3); the rest wait in Todo, oldest first (decided 2026-12-15, not built: those in the earliest open milestone first, see Milestones). A canceled blocker starts nothing. Issue: DEV-366.
 
 ### The mark on a card
 
@@ -119,6 +122,19 @@ Jacob: "can we support dependent tickets / blockers - like linear". The board do
 - **Mapping from Linear:** blocked by / blocks is `needs`; sub-issues are `parent=`. Not built: related as a `related=` label of issue numbers; a duplicate canceled with "duplicate of DEV-x" as the reason; a to-do for Jacob as a blocker.
 - **In the screen:** the `⊘` mark (the issue stays in its column, as in Linear); under the thread's header "Blocked by DEV-12 Message field · In Progress" and "Blocks DEV-15", `enter` jumps; `B` opens a picker to add or remove blockers (type to search by number or title); `A` on a blocked issue assigns it, and it starts when its blockers finish (if it's in Todo).
 - **When a blocker finishes**, an assigned issue in Todo starts, and nothing moves out of Backlog by itself (built). A canceled blocker leaves its dependents waiting forever: the status line names it when the issue is moved or assigned (built). Proposed, not built: a Home line per issue a blocker freed ("DEV-15 is ready (DEV-12 done)"), a Needs-you row for a canceled blocker ("DEV-15 waits on canceled DEV-12, remove it?"), and the keeper watching dependency chains.
+
+### Milestones (decided 2026-12-15, not built)
+
+Jacob: "some sort of milestone feature - similar to linear where we can batch tickets behind goals". Close to Linear's project milestones. Why it matters here: nothing said which issues serve a goal ("where are we with the laptop build?" took a dozen commands to answer), and the runner started the oldest ready issue, not the one his current goal needed.
+
+- **A milestone is a goal inside a project:** a name, a "done when" line, an order among the project's milestones, and optionally a target date (shown, nothing enforced). It is a reply in the project's thread labelled `kind=milestone`. An issue belongs to at most one, by a `milestone=<slug>` label. Every level stays optional: an issue needs no milestone.
+- **Progress is counted from the issues** (done of all, canceled left out), never written. A milestone is finished when all its issues are Done, including Jacob's to-dos in it (e.g. "try the setup on the laptop").
+- **The screen:** the project view lists its milestones in order with progress (`Work laptop · 9/17`). Home's project line shows the current milestone, the first one not finished. The filter row narrows by milestone. One key sets an issue's milestone, as `B` sets blockers.
+- **The runner's start order:** among ready, assigned issues in Todo, those in the project's earliest unfinished milestone start first, then the others oldest first. This is how Jacob's priorities become the board's order without him moving issues around.
+- **Follow-ups don't inherit it:** an issue an agent files goes to Backlog with no milestone, or a milestone would never finish. Jacob (or the keeper, as a suggestion) pulls one in.
+- **Not the same as sub-issues or blockers:** sub-issues are one piece of work on one branch, landed together. Blockers say "can't start yet". A milestone says "these independent issues add up to a goal, and the goal comes first".
+- **The keeper's update** reports progress by milestone and what blocks the current one.
+- **Later, not now:** goals across projects (Linear's initiatives), time boxes (Linear's cycles, which fit a team's rhythm more than agents working around the clock), anything a target date would enforce. A Linear sync (DEV-12679) could map Linear's project milestones onto these.
 
 ## Views (built, except where said)
 
