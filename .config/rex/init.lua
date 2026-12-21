@@ -256,23 +256,6 @@ end, { 0.10, 0.08 })
 
 popup("lazygit", "Lazygit", "cmd+g", { "lazygit" }, { 0.05, 0.04 })
 
--- The board screen (~/Dev/board-screen), over any session. Only a view:
--- its runner (a background tab in the session "board", started below) posts
--- agents' replies, so closing the popup misses nothing and any number of
--- screens can be open.
---
--- BOARD_FROM is the pane the key was pressed in: v2 of the screen (its
--- docs/proposals/v2.md) opens on the issue whose agent runs there, so coming
--- back from an agent's chat lands on its card. v1 ignores it.
-popup("board", "Board", "cmd+j", function(_, ctx)
-  local argv = { "sh", "-c", 'exec "$HOME/Dev/board-screen/bin/board-screen"' }
-  if ctx.block_id then
-    table.insert(argv, 1, "env")
-    table.insert(argv, 2, "BOARD_FROM=" .. ctx.block_id)
-  end
-  return argv
-end, { 0.04, 0.03 })
-
 -- The board's runner (~/Dev/board-screen): it posts agents' replies, runs
 -- reviews and lands approvals, so it must be up whenever Rex is, screen open
 -- or not. Each time the server loads this file (when it starts, and on
@@ -403,6 +386,72 @@ rex.action{
   end,
 }
 rex.bind("cmd+shift+g", "hunk")
+
+-- The board screen (~/Dev/board-screen), in a "board" tab of its own in each
+-- session. Only a view: its runner (a background tab in the session "board",
+-- started below) posts agents' replies, so the screen can be quit any time.
+-- cmd+j toggles between that tab and the one you came from, like Hunk's
+-- cmd+shift+g. The screen keeps running in its tab, so it is there at once
+-- and where you left it. `q` quits it (and its tab), and the next cmd+j
+-- starts a new one, as when its top line says a new version is out.
+--
+-- BOARD_FROM is the pane the key was pressed in: v2 of the screen (its
+-- docs/proposals/v2.md) opens on the issue whose agent runs there, so coming
+-- back from an agent's chat lands on its card. v1 ignores it. Only a new
+-- screen reads it: a running one stays where it was.
+local board_label = "board"
+local board_return_window = nil
+
+rex.action{
+  name = "board",
+  title = "Board",
+  category = "Workflow",
+  run = function(ctx)
+    local here = ctx.block_id and window_of(ctx.block_id)
+    local board = find_window(board_label)
+
+    -- On the board: go back.
+    if board and here == board then
+      if board_return_window and window_exists(board_return_window) then
+        show_window(ctx, board_return_window)
+      else
+        rex.session.focus_previous_window{}
+      end
+      return
+    end
+
+    board_return_window = here
+    if board then
+      show_window(ctx, board)
+      return
+    end
+
+    -- A board screen left floating by the old cmd+j popup goes.
+    close_popups(board_label)
+    local env = {}
+    if ctx.block_id then
+      env[1] = "BOARD_FROM=" .. ctx.block_id
+    end
+    local created, err = rex.session.new_window{
+      window_label = board_label,
+      layout = rex.layout.block{
+        flavor = shell,
+        label = board_label,
+        options = {
+          command = popup_command({ "sh", "-c", 'exec "$HOME/Dev/board-screen/bin/board-screen"' }, env, "Board"),
+          cwd = os.getenv("HOME"),
+        },
+      },
+    }
+    if err ~= nil then
+      error(err, 0)
+    end
+    if created and created.window_id then
+      show_window(ctx, created.window_id)
+    end
+  end,
+}
+rex.bind("cmd+j", "board")
 
 -- Hunk reviews: cmd+shift+h makes the agent in the focused block the one that
 -- gets Hunk review notes in this session (toggle; ~/.bin/hunk-listen). Same as
