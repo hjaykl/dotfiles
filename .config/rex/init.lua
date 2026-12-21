@@ -76,6 +76,13 @@ end
 --
 -- Its key is a toggle: pressed while the popup is open, it closes it.
 
+-- A popup's block is labelled with its name, or "<name>@<tag>" for a kept
+-- popup that records something about itself in the label (the board's
+-- computer, below). True when `label` is one of popup `name`'s.
+local function is_popup(label, name)
+  return label == name or (label or ""):sub(1, #name + 1) == name .. "@"
+end
+
 -- Close every open popup called `name`; true when there was one.
 local function close_popups(name)
   local view = rex.session.view{}
@@ -83,7 +90,7 @@ local function close_popups(name)
   for _, window in ipairs(view and view.windows or {}) do
     for _, layer in ipairs(window.layers or {}) do
       local block = layer.blocks and layer.blocks[1]
-      if layer.kind == "floating" and block and block.label == name then
+      if layer.kind == "floating" and block and is_popup(block.label, name) then
         rex.session.close_layer{ layer_id = layer.layer_id }
         closed = true
       end
@@ -92,10 +99,8 @@ local function close_popups(name)
   return closed
 end
 
-local function open_popup(ctx, name, title, command, margin)
-  if close_popups(name) then
-    return
-  end
+-- Start popup `name` (labelled `label`, else `name`) over the window.
+local function new_popup(ctx, name, title, command, margin, label)
   local foreground = focused_process(ctx)
   local argv = command
   if type(command) == "function" then
@@ -112,7 +117,7 @@ local function open_popup(ctx, name, title, command, margin)
     focus = true,
     layout = rex.layout.block{
       flavor = shell,
-      label = name,
+      label = label or name,
       options = {
         command = popup_command(argv, popup_env, (title:gsub(" %->.*$", ""))),
         cwd = foreground.cwd,
@@ -123,6 +128,13 @@ local function open_popup(ctx, name, title, command, margin)
     error(err, 0)
   end
   return layer
+end
+
+local function open_popup(ctx, name, title, command, margin)
+  if close_popups(name) then
+    return
+  end
+  return new_popup(ctx, name, title, command, margin)
 end
 
 local function popup(name, title, key, command, margin)
@@ -143,8 +155,13 @@ end
 -- Pressed over another tab, it is taken from there and floated here.
 -- Quitting the program inside still closes it, and the next press starts a
 -- new one. One per session: a session with none starts its own.
-local function kept_popup(name, title, key, command, margin)
+--
+-- `tag`, when given, is kept in the block's label ("<name>@<tag>"): a kept
+-- popup whose tag isn't this press's is closed and a new one started, rather
+-- than brought back. The board uses it for the computer it was opened on.
+local function kept_popup(name, title, key, command, margin, tag)
   local bounds = { margin[2], margin[1], 1 - 2 * margin[2], 1 - 2 * margin[1] }
+  local label = tag and (name .. "@" .. tag) or name
   rex.action{
     name = name,
     title = title,
@@ -156,7 +173,9 @@ local function kept_popup(name, title, key, command, margin)
       for _, window in ipairs(view.windows or {}) do
         for _, layer in ipairs(window.layers or {}) do
           local block = layer.blocks and layer.blocks[1]
-          if layer.kind == "floating" and block and block.label == name then
+          if layer.kind == "floating" and block and is_popup(block.label, name) and block.label ~= label then
+            rex.session.close_layer{ layer_id = layer.layer_id }
+          elseif layer.kind == "floating" and block and block.label == label then
             if window.window_id == window_id and not done then
               if layer.state == "minimized" then
                 rex.session.set_layer_state{ layer_id = layer.layer_id, state = "normal", focus = true }
@@ -178,9 +197,10 @@ local function kept_popup(name, title, key, command, margin)
       local listed = rex.session.list_blocks{} or {}
       local kept
       for _, block in ipairs(listed.blocks or {}) do
-        if block.label == name and block.placement == "detached" then
-          kept = block.block_id
-          break
+        if block.placement == "detached" and block.label == label then
+          kept = kept or block.block_id
+        elseif block.placement == "detached" and is_popup(block.label, name) then
+          rex.call("block.close", { session_id = ctx.session_id, block_id = block.block_id })
         end
       end
       local anchor
@@ -204,7 +224,7 @@ local function kept_popup(name, title, key, command, margin)
           end
         end
       end
-      return open_popup(ctx, name, title, command, margin)
+      return new_popup(ctx, name, title, command, margin, label)
     end,
   }
   rex.bind(key, name)
@@ -354,8 +374,12 @@ popup("lazygit", "Lazygit", "cmd+g", { "lazygit" }, { 0.05, 0.04 })
 -- app_select.computer): enter on an agent sends that computer's Rex app to its tab
 -- (DEV-19366). The board runs on the mini, and its `block focus` moves only
 -- the mini server's focus; the laptop's app, attached to the mini's
--- sessions, keeps its own view until it is sent session.select. A kept
--- screen keeps the name it was started with.
+-- sessions, keeps its own view until it is sent session.select. A screen
+-- keeps the name it was started with, so the popup is kept per computer
+-- (its label is "board@<computer>"): cmd+j on the other computer closes it
+-- and starts a new screen there, which opens where the key was pressed
+-- rather than where the old one was left (DEV-19475). Same computer: brought
+-- back as it was.
 kept_popup("board", "Board", "cmd+j", function(_, ctx)
   local argv = { "sh", "-c", 'exec "$HOME/Dev/board-screen/bin/board-screen"' }
   local env = {}
@@ -364,7 +388,7 @@ kept_popup("board", "Board", "cmd+j", function(_, ctx)
   for i, pair in ipairs(env) do table.insert(argv, i, pair) end
   if #env > 0 then table.insert(argv, 1, "env") end
   return argv
-end, { 0.04, 0.03 })
+end, { 0.04, 0.03 }, app_select.computer)
 
 -- The board's runner (~/Dev/board-screen): it posts agents' replies, runs
 -- reviews and lands approvals, so it must be up whenever Rex is, screen open
