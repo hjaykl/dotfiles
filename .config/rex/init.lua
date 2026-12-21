@@ -15,6 +15,10 @@ if rex.match and rex.match.uuid then
   rex.set("resume.trust.pi", { command = { "pi", "--session", rex.match.uuid } })
 end
 
+-- This machine's name, the label of its Rex app (app_select.lua): cmd+j's
+-- BOARD_APP.
+local app_select = dofile((os.getenv("HOME") or "") .. "/.config/rex/app_select.lua")
+
 local function shell_quote(value)
   return "'" .. value:gsub("'", "'\\''") .. "'"
 end
@@ -345,12 +349,20 @@ popup("lazygit", "Lazygit", "cmd+g", { "lazygit" }, { 0.05, 0.04 })
 -- docs/proposals/v2.md) opens on the issue whose agent runs there, so coming
 -- back from an agent's chat lands on its card. v1 ignores it. Only a new
 -- screen reads it: a kept one comes back where it was.
+--
+-- BOARD_APP is the computer the key was pressed on (this server's machine,
+-- app_select.computer): enter on an agent sends that computer's Rex app to its tab
+-- (DEV-19366). The board runs on the mini, and its `block focus` moves only
+-- the mini server's focus; the laptop's app, attached to the mini's
+-- sessions, keeps its own view until it is sent session.select. A kept
+-- screen keeps the name it was started with.
 kept_popup("board", "Board", "cmd+j", function(_, ctx)
   local argv = { "sh", "-c", 'exec "$HOME/Dev/board-screen/bin/board-screen"' }
-  if ctx.block_id then
-    table.insert(argv, 1, "env")
-    table.insert(argv, 2, "BOARD_FROM=" .. ctx.block_id)
-  end
+  local env = {}
+  if ctx.block_id then env[#env + 1] = "BOARD_FROM=" .. ctx.block_id end
+  if app_select.computer then env[#env + 1] = "BOARD_APP=" .. app_select.computer end
+  for i, pair in ipairs(env) do table.insert(argv, i, pair) end
+  if #env > 0 then table.insert(argv, 1, "env") end
   return argv
 end, { 0.04, 0.03 })
 

@@ -22,6 +22,7 @@
 
 local HERE = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)/[^/]*$")
 local lib = dofile(HERE .. "/../agents/lib.lua")
+local app_select = dofile(HERE .. "/../app_select.lua")
 
 local M = {}
 
@@ -159,13 +160,17 @@ end
 -- `client` is who asked (ctx.client_id). When that is a Rex app it is also told
 -- to show the session. The `rex` command is a client too, and can't be: asking
 -- it fails the whole action. A caller outside Rex that wants an app moved to
--- another session names the app with `rex do -C <client>`.
+-- another session names the app with `rex do -C <client>`. A session on
+-- another machine (the laptop's app attached to the mini's) is shown by that
+-- machine's server, to the app named like this machine (app_select.lua,
+-- DEV-19366): the client asking can't look it up through this server.
 function M.focus(block, client)
   local sid = M.session_of(block)
   if not sid then return nil, "no such pane: " .. tostring(block) end
   local window = M.window_of(block)
   local _, err = rex.call("session.focus_block", { session_id = sid, block_id = block })
   if err ~= nil then return nil, tostring(err) end
+  if client and app_select.select(sid, window) then return true end
   local apps = client and rex.call("client.list", { kinds = { "app" } })
   for _, c in ipairs(apps and apps.clients or {}) do
     if c.client_id == client then rex.client.queue("session.select", { session_id = sid, window_id = window }) end

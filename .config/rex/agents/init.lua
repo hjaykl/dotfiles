@@ -28,6 +28,7 @@
 
 local HERE = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)/[^/]*$")
 local lib = dofile(HERE .. "/lib.lua")
+local app_select = dofile(HERE .. "/../app_select.lua")
 local HOME = os.getenv("HOME") or ""
 -- The `rex` command. Rex's server may not have it on its PATH, so name the file.
 local REX = HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
@@ -40,8 +41,11 @@ local function scope(ctx, args)
   return args.session or ctx.session_id
 end
 
+-- The app is told to show the tab by the server holding the session when
+-- that is another machine's (app_select.lua, DEV-19366), else as before.
 local function focus_block(ctx, row)
   rex.call("session.focus_block", { session_id = row.session_id, block_id = row.block_id })
+  if app_select.select(row.session_id, row.window_id) then return end
   if ctx.client_id then
     rex.client.queue("session.select", { session_id = row.session_id, window_id = row.window_id })
   end
