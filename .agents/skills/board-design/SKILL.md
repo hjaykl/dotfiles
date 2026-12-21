@@ -152,7 +152,16 @@ Jacob decided these after trying `board-screen --v2` on 2026-12-21. They change 
 7. **Linear stays import only**, at work and at home: Linear's Backlog maps to Ideas, Todo to Planned, its sub-issues to pieces. No automatic trigger from Linear for now; starting stays on the board.
 8. **Milestones are first-class, and plans attach at every level**: project (the idea: a feature, a new app) → milestone → issue → sub-issue, Linear's own hierarchy. One plan type throughout; a level's pieces become the level below when its plan is approved (a project's are milestones, a milestone's issues, an issue's sub-issues or steps). Granularity stops at sub-issues: a sub-issue's pieces are steps only, ticked by the agent as claims and confirmed by the reviewer. The checklist and the Needs you rule hold at every level.
 
-Open: where plans are stored, whether every plan needs his approval or only plans with pieces, what happens when a plan changes after its pieces started, the order inside Planned, how he reaches the Ideas view, and how a discussion produces a draft plan and he approves it.
+Decided by the lead on 2026-12-21, on Jacob's word ("use your judgement on the open questions, you shouldn't need my input"); board-screen's `docs/proposals/plans.md` has the detail (DEV-19359):
+
+9. **Plans are kept on the board**, a reply per version, so the timeline is the history. Not in the description (Linear's) or the repo (the team's).
+10. **Who approves is one role per repo, in place of `review`**: collaborator, consultant (the default), approver, observer, heaviest first. An agent review is always kept. A v1 config's `review.you: off` (his own repos today) reads as approver, so he still approves project and milestone plans.
+11. **Plan one level ahead**: milestones as titles up front; a milestone's issues get planned while the one before still has a piece left, so its lessons reach the plan.
+12. **Planned's order and skipping levels are as v2 has them**; no key moves a card.
+13. **A plan he changes after pieces start is a new version, approved like the first**, applied without stopping anyone. An agent's change is a split.
+14. **`tab` cycles Home → the board → Ideas**, with no key row of its own.
+15. **A `test:` check's test is written first by a piece with the reviewer's profile** (another model family), so the builder can't shape its own check.
+16. **A discussion produces the draft**: the agent keeps the plan with `issue plan -`, its `issue ready` proposes it, and `a` approves it.
 
 ## The model: close to Linear
 
@@ -214,7 +223,7 @@ The engine is built (board-screen's `docs/review.md` has every rule); v2 changes
 - **Approving lands it (2026-12-14):** rebased onto main, fast-forwarded, no merge commit, pushed if the repo says so. A conflict or a failed gate goes back to the same agent with the error.
 - **His approval stands through the fix (Jacob, 2026-12-15):** "my approval should stand after conflicts, I don't want to reapprove each time. If the agent review passes after conflict resolution then it should merge." Always, in v2: the each-time setting goes.
 - **With `prs: on`, approving opens a pull request**, never main: a draft, which his second `a` marks ready; the agent fixes failing checks and conflicts; teammates' comments come to him for a go. `pr.open: manual` parks it instead: Done, its branch kept, until he opens its PR.
-- **Who reviews is set per repo** (`review: agent+you | you | agent | none`), no longer by labels on a project's root. (Jacob: "some projects can be default off and merge things without my review".)
+- **Who reviews is set per repo** (`review: agent+you | you | agent | none`), no longer by labels on a project's root. (Jacob: "some projects can be default off and merge things without my review".) From the plans work, this becomes one `role` per repo (decision 10 under Plans); not built yet.
 
 ## Settings and counts
 
