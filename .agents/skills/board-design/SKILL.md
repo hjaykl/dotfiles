@@ -65,7 +65,7 @@ Four, in his terms, and a fifth where pull requests are on. They are a projectio
 | **In Review** | Its PR is with his teammates. Only when some repo has `prs: on` | `◇ PR #208` |
 | **Done** | Finished, and where the code is | `✓ merged #212`, `✓ on main`, `✓ on main, not pushed`, `✓ parked 2d` |
 
-Canceled is out of sight.
+Canceled is out of sight. (Decided 2026-12-21: Ideas leaves the board for Planned; see "Plans".)
 
 **Five marks, each a shape and a word**, so it reads without colour: `⠹` working, `◌` waiting, `●` his, `◇` quiet or with someone else, `✓` done. The word carries the detail; don't add a shape. The reviewer's verdict, a standing approval and the kinds of stuck are not marks.
 
@@ -138,6 +138,20 @@ At most 26 rows in all, about ten of them everywhere. The bottom line shows the 
 **Keeping on top.** `cmd+j`, Needs you from the top down, then a glance at In flight. A question: `enter`, answer, `cmd+j`. A review: `v` or `space`, then `a` or `r`. A problem: the reason is on the row, and `enter` goes where it can be fixed.
 
 **A lead agent does the same from a shell.** A lead is an agent he runs and talks to in its own tab, not a part of the board. `issue` gives it what the screen shows (`issue list --needs-you`, `issue show`, `issue where`) and the same actions as the keys.
+
+## Plans (decided 2026-12-21, not built)
+
+Jacob decided these after trying `board-screen --v2` on 2026-12-21. They change the states, the board view and how work is handed off. Where this section disagrees with the rest of this brief, this section wins. The design note is board-screen's `docs/proposals/plans.md` (DEV-19211).
+
+1. **Ideas leaves the board.** Its columns become **Planned** · With agents · Needs you · (In Review) · Done. Ideas is its own list view, like the old backlog (search, grouped by project). Why: 66 ideas made the board overwhelming.
+2. **A plan is a data type attached to an issue**: goal, approach, "Done when" checks, out of scope, and optional pieces (title, what it owns, what it needs first, profile). An issue with an approved plan is Planned; without one it is an idea.
+3. **The plan forms the brief** handed to the agent (the board's preamble, the plan, links), and the reviewer checks the work against "Done when".
+4. **Pieces become sub-issues** when the plan is approved, with their needs from the plan. Each sub-issue's brief is the parent's plan plus its piece. Nobody types dependencies by hand.
+5. **A checklist inside an issue with a plan.** A piece ticks when its sub-issue lands, showing its live state until then with the usual marks. A "Done when" check ticks on the reviewer's verdict or on his tick; an agent's own report shows as a claim, not a tick. A check only he can do stays open until he ticks it. The card shows the count (`3/5`). The agent's own step-by-step to-do list is left out.
+6. **All pieces landed but a check still open: Needs you**, with the row saying which check.
+7. **Linear stays import only**, at work and at home: Linear's Backlog maps to Ideas, Todo to Planned, its sub-issues to pieces. No automatic trigger from Linear for now; starting stays on the board.
+
+Open: where plans are stored, whether every plan needs his approval or only plans with pieces, what happens when a plan changes after its pieces started, the order inside Planned, how he reaches the Ideas view, and how a discussion produces a draft plan and he approves it.
 
 ## The model: close to Linear
 
