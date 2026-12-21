@@ -133,6 +133,79 @@ local function popup(name, title, key, command, margin)
   rex.bind(key, name)
 end
 
+-- A kept popup: its key minimizes it instead of closing it, and brings the
+-- same one back, so it comes back where it was left, with its program still
+-- running. Neither changes its size, so the program has nothing to redraw.
+-- Pressed over another tab, it is taken from there and floated here.
+-- Quitting the program inside still closes it, and the next press starts a
+-- new one. One per session: a session with none starts its own.
+local function kept_popup(name, title, key, command, margin)
+  local bounds = { margin[2], margin[1], 1 - 2 * margin[2], 1 - 2 * margin[1] }
+  rex.action{
+    name = name,
+    title = title,
+    category = "Workflow",
+    run = function(ctx)
+      local view = rex.session.view{} or {}
+      local window_id = ctx.window_id or view.active_window_id
+      local done = false
+      for _, window in ipairs(view.windows or {}) do
+        for _, layer in ipairs(window.layers or {}) do
+          local block = layer.blocks and layer.blocks[1]
+          if layer.kind == "floating" and block and block.label == name then
+            if window.window_id == window_id and not done then
+              if layer.state == "minimized" then
+                rex.session.set_layer_state{ layer_id = layer.layer_id, state = "normal", focus = true }
+              else
+                rex.session.set_layer_state{ layer_id = layer.layer_id, state = "minimized" }
+              end
+              done = true
+            else
+              rex.session.detach_block{ block_id = block.block_id }
+            end
+          end
+        end
+      end
+      if done then
+        return
+      end
+      -- Kept but not over this tab: a block floats only from a window's
+      -- layout, so it is placed beside a tiled block and floated at once.
+      local listed = rex.session.list_blocks{} or {}
+      local kept
+      for _, block in ipairs(listed.blocks or {}) do
+        if block.label == name and block.placement == "detached" then
+          kept = block.block_id
+          break
+        end
+      end
+      local anchor
+      for _, window in ipairs(view.windows or {}) do
+        if window.window_id == window_id then
+          for _, layer in ipairs(window.layers or {}) do
+            if layer.kind ~= "floating" and layer.blocks and layer.blocks[1] then
+              anchor = layer.blocks[1].block_id
+              break
+            end
+          end
+        end
+      end
+      if kept and anchor then
+        local _, err = rex.session.move_block{ block_id = kept, anchor_block_id = anchor }
+        if err == nil then
+          local layer, ferr = rex.session.float_block{ block_id = kept, bounds = bounds }
+          if ferr == nil and layer and layer.layer_id then
+            rex.session.set_layer_state{ layer_id = layer.layer_id, state = "normal", focus = true }
+            return
+          end
+        end
+      end
+      return open_popup(ctx, name, title, command, margin)
+    end,
+  }
+  rex.bind(key, name)
+end
+
 -- Files and buffers are picked in Rex's own palette (rex.ui.pick) rather
 -- than an fzf popup. The palette takes a fixed list of at most 2,000 items,
 -- with no preview.
@@ -256,6 +329,31 @@ end, { 0.10, 0.08 })
 
 popup("lazygit", "Lazygit", "cmd+g", { "lazygit" }, { 0.05, 0.04 })
 
+-- The board screen (~/Dev/board-screen), over any session. Only a view:
+-- its runner (a background tab in the session "board", started below) posts
+-- agents' replies, so closing the popup misses nothing and any number of
+-- screens can be open.
+--
+-- Kept: cmd+j minimizes the screen and brings the same one back, where it
+-- was left. `q` quits it, and the next cmd+j starts a new one (as when its
+-- top line says a new version is out). A board tab would be steadier (no
+-- blank frame on showing), but an app attached to another machine's session
+-- can't be switched to a tab there: its "Go to Session" looks on its own
+-- server.
+--
+-- BOARD_FROM is the pane the key was pressed in: v2 of the screen (its
+-- docs/proposals/v2.md) opens on the issue whose agent runs there, so coming
+-- back from an agent's chat lands on its card. v1 ignores it. Only a new
+-- screen reads it: a kept one comes back where it was.
+kept_popup("board", "Board", "cmd+j", function(_, ctx)
+  local argv = { "sh", "-c", 'exec "$HOME/Dev/board-screen/bin/board-screen"' }
+  if ctx.block_id then
+    table.insert(argv, 1, "env")
+    table.insert(argv, 2, "BOARD_FROM=" .. ctx.block_id)
+  end
+  return argv
+end, { 0.04, 0.03 })
+
 -- The board's runner (~/Dev/board-screen): it posts agents' replies, runs
 -- reviews and lands approvals, so it must be up whenever Rex is, screen open
 -- or not. Each time the server loads this file (when it starts, and on
@@ -314,12 +412,11 @@ end
 local hunk_label = "hunk"
 local hunk_return_window = nil
 
--- Within the session the key was pressed in, so the server's focus is
--- enough: the app shows the session's active tab. (Asking the app to select
--- the session failed on an app attached over the network to another
--- machine's session, which looked the ID up on its own server.)
-local function show_window(_, window_id)
+local function show_window(ctx, window_id)
   rex.session.focus_window{ window_id = window_id }
+  if ctx.client_id then
+    rex.client.queue("session.select", { session_id = ctx.session_id, window_id = window_id })
+  end
 end
 
 local function find_window(label)
@@ -387,72 +484,6 @@ rex.action{
   end,
 }
 rex.bind("cmd+shift+g", "hunk")
-
--- The board screen (~/Dev/board-screen), in a "board" tab of its own in each
--- session. Only a view: its runner (a background tab in the session "board",
--- started below) posts agents' replies, so the screen can be quit any time.
--- cmd+j toggles between that tab and the one you came from, like Hunk's
--- cmd+shift+g. The screen keeps running in its tab, so it is there at once
--- and where you left it. `q` quits it (and its tab), and the next cmd+j
--- starts a new one, as when its top line says a new version is out.
---
--- BOARD_FROM is the pane the key was pressed in: v2 of the screen (its
--- docs/proposals/v2.md) opens on the issue whose agent runs there, so coming
--- back from an agent's chat lands on its card. v1 ignores it. Only a new
--- screen reads it: a running one stays where it was.
-local board_label = "board"
-local board_return_window = nil
-
-rex.action{
-  name = "board",
-  title = "Board",
-  category = "Workflow",
-  run = function(ctx)
-    local here = ctx.block_id and window_of(ctx.block_id)
-    local board = find_window(board_label)
-
-    -- On the board: go back.
-    if board and here == board then
-      if board_return_window and window_exists(board_return_window) then
-        show_window(ctx, board_return_window)
-      else
-        rex.session.focus_previous_window{}
-      end
-      return
-    end
-
-    board_return_window = here
-    if board then
-      show_window(ctx, board)
-      return
-    end
-
-    -- A board screen left floating by the old cmd+j popup goes.
-    close_popups(board_label)
-    local env = {}
-    if ctx.block_id then
-      env[1] = "BOARD_FROM=" .. ctx.block_id
-    end
-    local created, err = rex.session.new_window{
-      window_label = board_label,
-      layout = rex.layout.block{
-        flavor = shell,
-        label = board_label,
-        options = {
-          command = popup_command({ "sh", "-c", 'exec "$HOME/Dev/board-screen/bin/board-screen"' }, env, "Board"),
-          cwd = os.getenv("HOME"),
-        },
-      },
-    }
-    if err ~= nil then
-      error(err, 0)
-    end
-    if created and created.window_id then
-      show_window(ctx, created.window_id)
-    end
-  end,
-}
-rex.bind("cmd+j", "board")
 
 -- Hunk reviews: cmd+shift+h makes the agent in the focused block the one that
 -- gets Hunk review notes in this session (toggle; ~/.bin/hunk-listen). Same as
