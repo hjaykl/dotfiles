@@ -314,11 +314,12 @@ end
 local hunk_label = "hunk"
 local hunk_return_window = nil
 
-local function show_window(ctx, window_id)
+-- Within the session the key was pressed in, so the server's focus is
+-- enough: the app shows the session's active tab. (Asking the app to select
+-- the session failed on an app attached over the network to another
+-- machine's session, which looked the ID up on its own server.)
+local function show_window(_, window_id)
   rex.session.focus_window{ window_id = window_id }
-  if ctx.client_id then
-    rex.client.queue("session.select", { session_id = ctx.session_id, window_id = window_id })
-  end
 end
 
 local function find_window(label)
