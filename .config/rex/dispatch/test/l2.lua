@@ -11,6 +11,8 @@ local HOME = os.getenv("HOME")
 local CONTRACTS = os.getenv("DISPATCH_CONTRACTS") or (HOME .. "/Dev/dispatch/contracts")
 local HOOK = HERE .. "/../../../../.bin/dispatch-hook"
 local claude = dofile(HERE .. "/../adapters/claude.lua")
+local reduce = dofile(HERE .. "/../reduce.lua")
+local store = dofile(HERE .. "/../store.lua")
 
 -- A value as text with its keys in order, so two can be compared.
 local function show(v)
@@ -126,6 +128,58 @@ for i, v in ipairs(vectors) do
   hook(root, { run = RUN }, { hook_event_name = "UserPromptSubmit", session_id = "s", prompt = v.text })
   local line = lines(dir)[1] or {}
   check("text vector " .. i, { line.hash, line.bytes, line.preview }, { v.hash, v.bytes, v.preview })
+end
+
+-- What Claude Code 2.1.357 makes of a long paste, and of its tag in a text: a
+-- message is still known by its hash. Through the reducer, as the daemon does it.
+do
+  local function wrap(text) return '<pasted_content id="88e9">\n' .. text .. '\n</pasted_content id="88e9">' end
+  local LONG = "A reviewer approved your work, with a note:\n\n✓ c1: `test/hook`\n"
+    .. ("- a line of it, é 🙂\n"):rep(150) .. "\nThen reply in a line."
+  -- The run after the hook reported `prompt`, with `sent` as its first message
+  -- or as one typed later.
+  local function after(prompt, sent, first)
+    local root, dir = state_with_run()
+    hook(root, { run = RUN }, { hook_event_name = "UserPromptSubmit", session_id = "s", prompt = prompt })
+    local t, hash, snap = "2026-12-23T15:57:34Z", store.hash(sent), nil
+    local journal = { { type = "created", kind = "session", harness = "claude", cwd = "/", access = "write", keep_tab = "always" },
+      { type = "started", block = "block:b", session = "session:s", prompt_hash = first and hash or "0" } }
+    if not first then
+      journal[3] = { type = "msg_queued", msg = "m-1", hash = hash }
+      journal[4] = { type = "msg_typed", msg = "m-1", how = "typed" }
+    end
+    journal[#journal + 1] = lines(dir)[1]
+    for _, l in ipairs(journal) do
+      l.t, l.run = t, RUN
+      snap = reduce.fold(snap, l)
+    end
+    return snap
+  end
+  local function message(name, prompt, sent, want)
+    local snap = after(prompt, sent)
+    check("pasted: " .. name, { snap.messages[1].status, snap.attended }, { want, want ~= "delivered" })
+  end
+  message("wrapped", "\n\n" .. wrap(LONG) .. "\n", LONG, "delivered")
+  message("wrapped, no blank lines round it", wrap(LONG), LONG, "delivered")
+  message("wrapped, CRLF", (wrap(LONG):gsub("\n", "\r\n")), LONG, "delivered")
+  message("wrapped, blanks round the text", "\n\n" .. wrap("\n\n  " .. LONG .. "\n\n  ") .. "\n", "\n\n  " .. LONG .. "\n\n  ", "delivered")
+  message("text before it", "Look:\n\n\n" .. wrap(LONG) .. "\n", LONG, "typed")
+  message("text after it", "\n\n" .. wrap(LONG) .. "\n\n\nand this", LONG, "typed")
+  message("another's text in it", "\n\n" .. wrap(LONG .. " No.") .. "\n", LONG, "typed")
+  message("two of them", "\n\n" .. wrap(LONG) .. "\n\n\n" .. wrap("more") .. "\n", LONG, "typed")
+  message("two of them, sent as one text", wrap("one") .. "\n\n\n" .. wrap("two"),
+    'one\n</pasted_content id="88e9">\n\n\n<pasted_content id="88e9">\ntwo', "typed")
+  message("the ends differ", (wrap(LONG):gsub('88e9">$', '88ea">')), LONG, "typed")
+  message("its tag in the text", 'It says <\\pasted_content id="…">…<\\/pasted_content> there',
+    'It says <pasted_content id="…">…</pasted_content> there', "delivered")
+  message("a text that is a wrapped one", (wrap("hi"):gsub("<", "<\\")), wrap("hi"), "delivered")
+  message("wrapped, its tag in the text", wrap('<\\pasted_content id="1">, <\\PASTED_CONTENT>, <pasted_contents>\n' .. LONG),
+    '<pasted_content id="1">, <PASTED_CONTENT>, <pasted_contents>\n' .. LONG, "delivered")
+
+  local snap = after("\n\n" .. wrap(LONG) .. "\n", LONG, true)
+  check("pasted: a run's first message", { snap._.first_seen, snap.attended }, { true, false })
+  snap = after("\n\n" .. wrap(LONG .. " No.") .. "\n", LONG, true)
+  check("pasted: not a run's first message", { snap._.first_seen, snap.attended }, { false, true })
 end
 
 -- Seen live and in no fixture (test/l2-live.sh): a question, and the turn that

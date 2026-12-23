@@ -114,13 +114,26 @@ Stop:*)
   ;;
 UserPromptSubmit:*'"type":"prompt"'*)
   # files.md: CRLF and CR to LF, then blanks off both ends, then SHA-256.
+  # But of the text as it was sent, and Claude Code (2.1.357) changes two things:
+  # - a long paste comes between <pasted_content id="88e9"> and its end tag, on
+  #   lines of their own. Taken off only when it is round the whole prompt: with
+  #   more beside it, or a second paste (same id), it is not just what was sent.
+  # - such a tag in the text itself gets a backslash after its "<".
   hash=$(printf '%s' "$json" | jq -j '
     def blank: . == 32 or . == 9 or . == 10;
-    .prompt // "" | split("\r\n") | join("\n") | split("\r") | join("\n")
-    | explode as $c | ($c | length) as $n
-    | (first(range(0; $n) | select($c[.] | blank | not)) // $n) as $from
-    | (first(range($n - 1; -1; -1) | select($c[.] | blank | not)) // -1) as $to
-    | if $from > $to then "" else $c[$from:$to + 1] | implode end' | shasum -a 256)
+    def norm: explode as $c | ($c | length) as $n
+      | (first(range(0; $n) | select($c[.] | blank | not)) // $n) as $from
+      | (first(range($n - 1; -1; -1) | select($c[.] | blank | not)) // -1) as $to
+      | if $from > $to then "" else $c[$from:$to + 1] | implode end;
+    def unwrap: (first(capture("\\A<pasted_content id=\"(?<id>\\w+)\">\n").id) // null) as $id
+      | "<pasted_content id=\"\($id)\">\n" as $open | "\n</pasted_content id=\"\($id)\">" as $close
+      | if $id and endswith($close) then
+          (ltrimstr($open) | rtrimstr($close)) as $in
+          | if $in | test("<\\s*/?\\s*pasted_content\\b"; "i") then . else $in | norm end
+        else . end;
+    .prompt // "" | split("\r\n") | join("\n") | split("\r") | join("\n") | norm
+    | if test("pasted_content"; "i")
+      then unwrap | gsub("<\\\\(?<tag>\\s*/?\\s*pasted_content\\b)"; "<\(.tag)"; "i") else . end' | shasum -a 256)
   hash=${hash%% *}
   line="{\"hash\":\"${hash%"${hash#????????????????}"}\",${line#?}"
   ;;
