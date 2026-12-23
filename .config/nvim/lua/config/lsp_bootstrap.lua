@@ -38,4 +38,4 @@ vim.api.nvim_create_autocmd("LspAttach", {
   end,
 })
 
-vim.lsp.enable({ "lua_ls", "vtsls", "sourcekit" })
+vim.lsp.enable({ "lua_ls", "vtsls", "sourcekit", "jsonls", "tailwindcss" })
