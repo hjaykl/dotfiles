@@ -117,7 +117,7 @@ local function keep(r) if r.run then opened[#opened + 1] = r.run end return r en
 config(roomy)
 store.write(os.getenv("DISPATCH_PROFILES"), [[{"default":"plain","profiles":{
   "plain":{"harness":"fake","model":"small","effort":"low"},"board":{"agent":"fake"},"gone":{"harness":"absent"}}}]])
-store.write(SCR .. "/p/morning check.md", "line one\nline \"two\" $HOME `date` 'x'\n")
+store.write(SCR .. "/p/morning check.md", "line one\nline \"two\" $HOME `date`\t'x'\n")
 
 local part = rex.args.part
 local function wanted(name) return not part or part == name end
@@ -145,9 +145,9 @@ if wanted("start") then -- starting, limits, reading
   until_state(r.run, "idle")
   local t = types(r.run)
   check("start: journal starts created, started", { t[1], t[2] }, { "created", "started" })
-  check("start: prompt.md as given", store.read(store.path(r.run, "prompt.md")), "line one\nline \"two\" $HOME `date` 'x'\n")
+  check("start: prompt.md as given", store.read(store.path(r.run, "prompt.md")), "line one\nline \"two\" $HOME `date`\t'x'\n")
   check("start: the harness got it (the shell drops the last newline)", store.read(store.path(r.run, "received/1")),
-    "line one\nline \"two\" $HOME `date` 'x'")
+    "line one\nline \"two\" $HOME `date`\t'x'")
   check("start: confirmed as the first message", store.snapshot(r.run).attended, false)
   check("start: the prompt's text is not on the command line", line(r.run, "started").command:find("line one", 1, true), nil)
   check("start: src", { line(r.run, "created").src, line(r.run, "started").src }, { "action", "action" })
@@ -338,9 +338,18 @@ if wanted("run") then -- messages, reporting, ending, adopting
 
   local s1 = act("dispatch_send", { run = r.run, text = "first\nsecond line\n\ttabbed \"q\" é" })
   check("send", { s1.position, s1.alive, s1.state, (s1.msg or ""):match("^m%-%w%w%w%w%w%w$") ~= nil }, { 1, true, "idle", true })
-  check("send: file", store.read(store.path(r.run, "queue/" .. s1.msg .. ".md")), "first\nsecond line\n\ttabbed \"q\" é")
+  -- The stand-in makes four spaces of a pasted tab, as Claude Code does.
+  check("send: file", store.read(store.path(r.run, "queue/" .. s1.msg .. ".md")), "first\nsecond line\n    tabbed \"q\" é")
   check("send: line", { line(r.run, "msg_queued").msg, line(r.run, "msg_queued").hash },
-    { s1.msg, store.hash("first\nsecond line\n\ttabbed \"q\" é") })
+    { s1.msg, store.hash("first\nsecond line\n    tabbed \"q\" é") })
+  do -- pi is handed its messages: nothing is made of their tabs
+    local real = ops.adapter
+    ops.adapter = function() return { deliver = function() end } end
+    local handed = ops.send(d.run, "all:\n\tcc x.c")
+    ops.adapter = real
+    check("send: tabs kept for one that is handed it", store.read(store.path(d.run, "queue/" .. handed .. ".md")), "all:\n\tcc x.c")
+    act("dispatch_cancel", { run = d.run, msg = handed })
+  end
   local s2 = act("dispatch_send", { run = r.run, text = "never mind" })
   check("send: position", s2.position, 2)
   check("cancel", act("dispatch_cancel", { run = r.run, msg = s2.msg }), { cancelled = true, status = "cancelled" })
@@ -364,7 +373,7 @@ if wanted("run") then -- messages, reporting, ending, adopting
   rex.sleep(0.5)
   check("deliver: typed", ops.deliver(r.run, s1.msg), "typed")
   wait_for("the message", function() return store.read(store.path(r.run, "received/2")) end)
-  check("deliver: exactly the text", store.read(store.path(r.run, "received/2")), "first\nsecond line\n\ttabbed \"q\" é")
+  check("deliver: exactly the text", store.read(store.path(r.run, "received/2")), "first\nsecond line\n    tabbed \"q\" é")
   rex.sleep(0.5)
   check("deliver: once", store.exists(store.path(r.run, "received/3")), false)
   check("deliver: confirmed", ops.message_of(store.snapshot(r.run), s1.msg).status, "delivered")

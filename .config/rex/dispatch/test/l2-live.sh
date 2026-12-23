@@ -202,13 +202,34 @@ background() {
   ok "exit with something in the background" "has $r '.[-1].type == \"harness_exited\"'"
 }
 
-for check in read_only write_level push_level mid_turn permission question no_model background; do
+# A tab: kept in a message given as an argument, four spaces in a pasted one,
+# whatever the column. ops.lua's send() counts on it. Each message is waited for
+# by its hash: with the hooks installed for good too, every line comes twice.
+tabs() {
+  local r=1219-0009-aaaa tab=$'\t' first long d line
+  first=$'Reply with exactly: HI\n\nall:\n\tcc -o\tx x.c'
+  long="Reply with exactly: LONG"$'\n'"$(for _ in $(seq 80); do printf '+\tif ab\tthen: a line of a diff\n'; done)"
+  start $r "$S/work/tabs" '{}' "$first"
+  ok "tabs: kept in the first message" "await $r $(hash "$first")"
+  await $r turn_ended
+  paste $r "$first"
+  ok "tabs: four spaces when pasted" "await $r $(hash "${first//$tab/    }")"
+  paste $r "$long"
+  ok "tabs: four spaces in a long paste" "await $r $(hash "${long//$tab/    }")"
+  leave $r; await $r harness_exited 1 10; sleep 1
+  d=$(dir $r); printf '%s' "$first again" >"$d/message.md"
+  line=$(WHAT=resume DIR=$d CONV=$(cat "$d/conversation") MSG=$d/message.md rx do "$S/adapter.lua")
+  rx send -b "$(block $r)" "$line$CR"
+  ok "tabs: kept in a message it is resumed with" "await $r $(hash "$first again")"
+}
+
+for check in read_only write_level push_level mid_turn permission question no_model background tabs; do
   $check >"$S/out/$check" 2>&1 &
   jobs_started="${jobs_started:-} $!"
   sleep 0.5
 done
 # shellcheck disable=SC2086  # a list of pids
 wait $jobs_started
-cat "$S"/out/{read_only,write_level,push_level,mid_turn,permission,question,no_model,background}
+cat "$S"/out/{read_only,write_level,push_level,mid_turn,permission,question,no_model,background,tabs}
 echo "kept in $S"
 ! grep -hq '^FAIL' "$S"/out/[a-z]*

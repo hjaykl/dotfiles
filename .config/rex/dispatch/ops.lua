@@ -580,6 +580,11 @@ function M.send(run, text, opts)
   if not text:find("%S") then return bad("there is nothing to send") end
   local line = opts.from and M.from_line(opts.from)
   if line then text = text .. "\n\n" .. line end
+  -- A harness it is typed to gets four spaces for each tab: Claude Code (2.1.357)
+  -- makes that of a pasted one, and the hash must be of what it reports. One that
+  -- is handed its messages keeps them, as every first message (an argument) does.
+  local adapter = M.adapter(snap.harness)
+  if not (adapter and adapter.deliver) then text = text:gsub("\t", "    ") end
   local msg = store.new_msg_id(run)
   store.write(store.path(run, "queue/" .. msg .. ".md"), text)
   append(run, { type = "msg_queued", msg = msg, hash = store.hash(text), bytes = #text,

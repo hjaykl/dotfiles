@@ -71,6 +71,7 @@ while (sysread(STDIN, my $in, 65536)) {
       my $end = index($raw, "\e[201~");
       last if $end < 0;
       my $text = substr($raw, 0, $end); $text =~ s/\r\n?/\n/g;
+      $text =~ s/\t/    /g; # as Claude Code does
       $buf .= $text; $raw = substr($raw, $end + 6); $pasting = 0;
     } elsif ($raw =~ s/^\e\[200~//) { $pasting = 1 }
     elsif ($raw =~ s/^\e\[[0-9;?]*[A-Za-z~]//) { }
