@@ -541,6 +541,20 @@ do
   end
 end
 
+-- What this machine's board-screen says of its own agents, for the board on
+-- another machine, which asks each of `rex hosts` for it. board_here.lua
+-- explains the answer: "{}" when there is no board-screen here.
+rex.action{
+  name = "board_here",
+  title = "Board: This Machine's Agents",
+  description = "What this machine's board-screen says of its own agents, as the JSON text it printed.",
+  category = "Board",
+  run = function()
+    local home = os.getenv("HOME") or ""
+    return dofile(home .. "/.config/rex/board_here.lua").answer(home)
+  end,
+}
+
 -- cmd+ctrl+1 to 9: that session, in sidebar order (this Mac's, then each
 -- host's), on the tab it was last on. Not cmd+shift: macOS keeps 3, 4 and 5
 -- for screenshots. Not cmd+opt: those are AeroSpace's workspaces.
