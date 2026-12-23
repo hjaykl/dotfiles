@@ -5,6 +5,20 @@
 set -e
 . "$HOME/.bin/lib/nvim-session.sh"
 
+# Started by Rex rather than from a shell, nvim has no nvm on its PATH, and
+# without node the language servers and prettierd don't run. Add nvm's default
+# version by following its alias files (loading nvm itself is slow).
+if ! command -v node >/dev/null 2>&1; then
+  nvm_dir="${NVM_DIR:-$HOME/.nvm}"
+  version=default
+  for _ in 1 2 3 4 5; do
+    [ -f "$nvm_dir/alias/$version" ] || break
+    version=$(cat "$nvm_dir/alias/$version")
+  done
+  node_bin="$nvm_dir/versions/node/v${version#v}/bin"
+  if [ -d "$node_bin" ]; then export PATH="$node_bin:$PATH"; fi
+fi
+
 sock=$(nvs_sock 2>/dev/null) || exec nvim "$@"
 mkdir -p "$NVS_DIR"
 nvs_drop_closed
