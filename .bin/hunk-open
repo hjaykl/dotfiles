@@ -6,7 +6,8 @@
 #
 #   hunk-open diff [args...]        hunk-open show <ref> [args...]
 # Closing the old review sends its unsent notes to the agent (Hunk's agent-send extension).
-# HUNK_AGENT=<block> sends them to that agent instead of the session's listener (the board
+# They go to the agent in the tab this runs from, else the session's only one;
+# HUNK_AGENT=<block> names another (the board
 # screen's gd: notes go to the issue's own agent).
 set -euo pipefail
 . "$HOME/.bin/lib/nvim-session.sh"
@@ -25,6 +26,7 @@ sess=$(nvs_session 2>/dev/null) || { EDITOR="$EDITOR_NVR" exec hunk "$@"; }
 for win in $(rex window ls -s "$sess" --json | jq -r '.windows[] | select(.label == "hunk") | .window_id'); do
   rex window close -s "$sess" "$win" >/dev/null 2>&1 || true
 done
+HUNK_AGENT="${HUNK_AGENT:-$("$HOME/.bin/rex-agent" target 2>/dev/null || true)}"
 # The review window doesn't inherit this environment: HUNK_AGENT goes on its command line.
 win=$(nvs_rex_window hunk "$PWD" true env ${HUNK_AGENT:+HUNK_AGENT="$HUNK_AGENT"} "$HOME/.bin/hunk-open" --run "$@") ||
   nvs_die "hunk-open: couldn't open a window"

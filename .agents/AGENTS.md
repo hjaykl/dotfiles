@@ -44,12 +44,12 @@ be looking at a different tab.
   it into view.
 - Annotate a line: `nvim --server <sock> --remote-expr 'luaeval("vim.api.nvim_buf_set_extmark(0, vim.api.nvim_create_namespace(\"annotations\"), <line>, 0, { virt_lines = {{{\" ⚡ <text>\", \"Annotation\"}}}, virt_lines_above = false })")'`
 
-## Hunk
-- I review diffs in Hunk. `hunk-open diff` (or `hunk-open show <ref>`) opens
-  a review in the "hunk" tab of this session, replacing the previous one.
-  Only open it when I ask.
-- My review notes arrive as a message starting "Review notes from Hunk".
-  They are my words. Address every note, then answer each one in Hunk
-  (`hunk-review` skill).
-- `/hunk-listen` (or my `cmd+shift+h`) makes this session the one that
-  receives them.
+## Reviews
+- To get my feedback on a document, a plan or code changes, run
+  `ask-review FILE.md`, `ask-review diff` or `ask-review show <ref>`
+  (`ask-review` skill): it opens in a split in your tab, for me to comment on.
+- Ask only when I request it, or when it's important that I see something
+  before you go on. Otherwise finish and summarise as usual.
+- My comments arrive as messages starting "Comment on <file>" (documents) or
+  "Review notes from Hunk" (code). They are my words. Address every one;
+  answer Hunk's in Hunk too (`hunk-review` skill).

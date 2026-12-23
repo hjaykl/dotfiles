@@ -32,7 +32,15 @@ describe("ordinary reviews", () => {
   });
 });
 
-describe("HUNK_AGENT: the board screen's gd names the issue's agent", () => {
+describe("undelivered notes", () => {
+  test("keep the agent they are for in their name", () => {
+    const to = { address: "block:01a2-0123456789ab", label: "agent 6789ab" };
+    expect(mod.pendingTarget(`/x/${mod.pendingName(to)}`)).toEqual(to);
+    expect(mod.pendingTarget(`/x/${mod.pendingName(null)}`)).toBeNull();
+  });
+});
+
+describe("HUNK_AGENT names the agent of the tab Hunk was opened from", () => {
   test("the extension sends to the block it names, else asks Rex as before", () => {
     expect(mod.namedTarget({ HUNK_AGENT: "block:0123456789ab" })).toEqual({ address: "block:0123456789ab", label: "agent 6789ab" });
     expect(mod.namedTarget({ HUNK_AGENT: " " })).toBeNull();

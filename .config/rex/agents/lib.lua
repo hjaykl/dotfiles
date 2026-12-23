@@ -35,9 +35,8 @@ local APP_AGENT = { ["claude-code"] = "claude", pi = "pi", codex = "codex", open
 M.URGENCY = { blocked = 5, error = 4, done = 3, working = 2, idle = 1 }
 function M.urgency(state) return M.URGENCY[state] or 0 end
 
--- Where pi's rex.ts keeps its draft flags, and hunk-listen its listeners.
+-- Where pi's rex.ts keeps its draft flags.
 M.DRAFT_DIR = RUNTIME .. "/rex-agents/draft"
-M.LISTENER_DIR = RUNTIME .. "/hunk-notes"
 
 local function bcall(method, args) return rex.block.call(TERMINAL, method, args) end
 
@@ -188,20 +187,24 @@ function M.agents(session_id, opts)
   return found
 end
 
--- The block Hunk notes go to: the session's listener (hunk-listen), else its
--- only agent. Returns block_id, or nil and why.
-function M.target(session_id)
-  local listener = (M.read_file(M.LISTENER_DIR .. "/rex-" .. M.uuid(session_id) .. ".listener") or ""):match("^[^\n]+")
-  local agents = M.agents(session_id)
-  if listener then
-    for _, a in ipairs(agents) do
-      if a.block_id == listener then return listener end
-    end
-    -- The listener is gone, or no longer runs an agent: fall through.
+-- The agent for `block`: itself, else the one in its tab, else the session's
+-- only one. Hunk notes go there. Returns block_id, or nil and why.
+function M.target(session_id, block)
+  local tab
+  local blocks = block and rex.call("session.list_blocks", { session_id = session_id })
+  for _, b in ipairs(blocks and blocks.blocks or {}) do
+    if b.block_id == block then tab = b.window_id end
   end
+  local agents, beside = M.agents(session_id), {}
+  for _, a in ipairs(agents) do
+    if a.block_id == block then return block end
+    if tab and a.window_id == tab then beside[#beside + 1] = a end
+  end
+  if #beside == 1 then return beside[1].block_id end
+  if #beside > 1 then return nil, #beside .. " agents in this tab" end
   if #agents == 1 then return agents[1].block_id end
   if #agents == 0 then return nil, "No agent in this Rex session to send to" end
-  return nil, #agents .. " agents in this Rex session: press cmd+shift+h in the one that should get reviews"
+  return nil, #agents .. " agents in this Rex session: open Hunk from the tab of the one that should get the notes"
 end
 
 -- ---- drafts ----------------------------------------------------------------

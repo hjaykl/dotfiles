@@ -1,10 +1,9 @@
 // Send your Hunk review notes to a coding agent (Claude Code, pi, ...) in
 // this Rex session, by pasting them into its prompt with ~/.bin/rex-agent.
 //
-// Which agent: $HUNK_AGENT (a block, set by hunk-open for the board screen's
-// gd), else the session's listener (set by ~/.bin/hunk-listen, the agents'
-// /hunk-listen or cmd+shift+h); with none, the only agent in the session.
-// Two or more and no listener: an error saying to pick one.
+// Which agent: $HUNK_AGENT, the block of the agent in the tab Hunk was opened
+// from (set by hunk-open and ask-review; the board screen's gd names the
+// issue's own). Without it, the only agent in the session, else an error.
 //
 //   p      send notes not sent yet, or edited since (also in the Extensions menu)
 //   quit   anything still unsent goes automatically
@@ -12,7 +11,7 @@
 // rex-agent holds a send while Claude Code's prompt has a draft. A send that
 // fails, or one Hunk quit before finishing, stays as a file in
 // <dir>/<key>.pending/ (dir: $XDG_RUNTIME_DIR or /tmp, /hunk-notes); the next
-// Hunk start or `hunk-listen` delivers it.
+// Hunk start delivers it to the agent it was for.
 //
 // Each note goes with its id, file, side and line range; replies quote the
 // note they answer. The agent is asked to answer each in Hunk with
@@ -148,7 +147,7 @@ export interface Target { address: string; label: string }
 
 // The last target found, for quit (no time to ask then).
 let target: Target | null = null;
-/** The agent $HUNK_AGENT names (a block, set by hunk-open for the board screen's gd), if any. */
+/** The agent $HUNK_AGENT names (a block, set by hunk-open and ask-review), if any. */
 export function namedTarget(env: NodeJS.ProcessEnv = process.env): Target | null {
   const block = env.HUNK_AGENT?.trim();
   return block ? { address: block, label: `agent ${block.slice(-6)}` } : null;
@@ -186,8 +185,17 @@ async function send(to: Target, text: string): Promise<string | null> {
 
 const pendingDir = (key: string) => join(DIR, `${key}.pending`);
 
-function savePending(key: string, text: string): string | null {
-  const file = join(pendingDir(key), `${Date.now()}-${process.pid}.txt`);
+// The name ends with the block the notes are for, so a Hunk opened from
+// another agent's tab doesn't hand them to that agent.
+export const pendingName = (to: Target | null) =>
+  `${Date.now()}-${process.pid}${to ? `@${to.address.replace("block:", "")}` : ""}.txt`;
+export function pendingTarget(file: string): Target | null {
+  const id = file.match(/@([0-9a-f-]+)\.txt$/)?.[1];
+  return id ? { address: `block:${id}`, label: `agent ${id.slice(-6)}` } : null;
+}
+
+function savePending(key: string, text: string, to: Target | null): string | null {
+  const file = join(pendingDir(key), pendingName(to));
   try {
     mkdirSync(pendingDir(key), { recursive: true, mode: 0o700 });
     writeFileSync(file, text, { mode: 0o600 });
@@ -209,8 +217,8 @@ async function flushPending(): Promise<void> {
     try {
       if (Date.now() - statSync(f).mtimeMs < 60_000) continue;
       const text = readFileSync(f, "utf8");
-      const to = await findTarget();
-      if ("error" in to) return;
+      const to = pendingTarget(f) ?? (await findTarget());
+      if ("error" in to) continue;
       if (!text.trim() || (await send(to, text)) === null) unlinkSync(f);
     } catch {}
   }
@@ -219,7 +227,7 @@ async function flushPending(): Promise<void> {
 // Quit: keep a pending copy, then hand it to a detached rex-agent that
 // outlives us and removes the copy once it is delivered.
 function sendOnQuit(text: string, key: string, to: Target | null) {
-  const file = savePending(key, text);
+  const file = savePending(key, text, to);
   if (!file || !to) return;
   try {
     spawn("/bin/sh", ["-c", '"$3" send "$1" "$2" >/dev/null 2>&1 && rm -f "$2"', "sh", to.address, file, REX_AGENT],

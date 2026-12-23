@@ -137,7 +137,6 @@ if ! command -v pi >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/pi" ]; then
   curl -fsSL https://pi.dev/install.sh | sh
 fi
 mkdir -p "$HOME/.pi/agent/extensions"
-# hunk-listen.ts: /hunk-listen makes that pi receive Hunk review notes.
 # rex.ts: tells Rex this pi's status (wt-ui, agent_status), how to resume it after a
 # Rex restart, and whether its prompt holds a draft (Hunk notes wait for it).
 # web-search-kagi.ts: the web_search tool (Kagi; KAGI_API_KEY from ~/.env or
@@ -146,7 +145,7 @@ mkdir -p "$HOME/.pi/agent/extensions"
 # setup linked ~/.pi itself here): pi loads these from it directly, and
 # linking would replace the repo's files with links to themselves.
 if [ "$(cd "$HOME/.pi/agent/extensions" && pwd -P)" != "$(cd "$DOTFILES_DIR/.pi/agent/extensions" && pwd -P)" ]; then
-  ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/hunk-listen.ts" "$HOME/.pi/agent/extensions/hunk-listen.ts"
+  rm -f "$HOME/.pi/agent/extensions/hunk-listen.ts"  # removed: Hunk notes go by tab
   ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/rex.ts" "$HOME/.pi/agent/extensions/rex.ts"
   # Global instructions, shared with Claude Code (.agents/AGENTS.md).
   ln -sfn "$DOTFILES_DIR/.agents/AGENTS.md" "$HOME/.pi/agent/AGENTS.md"

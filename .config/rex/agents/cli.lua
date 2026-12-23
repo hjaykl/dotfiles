@@ -2,7 +2,7 @@
 -- (rex.sleep works only in scripts). ~/.bin/rex-agent is a shim over it.
 --
 --   rex do ~/.config/rex/agents/cli.lua cmd=is-agent block=BLOCK   fails unless BLOCK runs an agent
---   rex do ~/.config/rex/agents/cli.lua cmd=target                 the block Hunk notes go to
+--   rex do ~/.config/rex/agents/cli.lua cmd=target [block=BLOCK]   the agent in BLOCK's tab, else the only one
 --   rex do ~/.config/rex/agents/cli.lua cmd=draft block=BLOCK      what is typed in its prompt
 --   rex do ~/.config/rex/agents/cli.lua cmd=send block=BLOCK file=FILE [wait=SECONDS]
 --   rex do ~/.config/rex/agents/cli.lua cmd=send block=BLOCK text=TEXT [wait=SECONDS]
@@ -41,7 +41,7 @@ if cmd == "is-agent" then
   if not agent then error("no coding agent in " .. block, 0) end
   return agent
 elseif cmd == "target" then
-  local target, why = lib.target(sid)
+  local target, why = lib.target(sid, block)
   if not target then error(why, 0) end
   return target
 elseif cmd == "draft" then

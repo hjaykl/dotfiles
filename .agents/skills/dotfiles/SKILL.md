@@ -27,7 +27,7 @@ You may be working in some other project when this comes up. Make the change in 
 | `.config/opencode/` | opencode | Not installed on every machine. |
 | `.config/wt/roots` | Folders `wt` / the worktree popup list repos from | |
 | `.config/agents/trusted-roots` | Folders whose repos Claude Code and pi trust without a dialog (and all subfolders) | Applied by `~/.bin/agent-trust` (install runs it). A new agent stuck on a trust dialog: add its root here and run `agent-trust`, with Jacob's OK. |
-| `.bin/` → `~/.bin` | Scripts on PATH: `wt`/`wt-ui` (worktrees as Rex sessions), `nvr`/`nvim-*` (session nvim), `rex-agent`, `hunk-open`/`hunk-listen`, `lazygit-*`, `kill-port`, `new-app`, `vb-as` | `.bin/lib/` holds helpers (`nvim-session.sh`, `wt-list.lua`). |
+| `.bin/` → `~/.bin` | Scripts on PATH: `wt`/`wt-ui` (worktrees as Rex sessions), `nvr`/`nvim-*` (session nvim), `rex-agent`, `ask-review` (a split for his comments), `hunk-open`, `lazygit-*`, `kill-port`, `new-app`, `vb-as` | `.bin/lib/` holds helpers (`nvim-session.sh`, `wt-list.lua`). |
 | `board/` | A local Vercel Board server (`npm ci` by install) | Repo-only, not linked into `$HOME`. |
 | `Brewfile`, `install-npm.sh`, `install.sh` | What a fresh machine installs | See below. |
 | `docs/plans/` | Design notes and plans | |

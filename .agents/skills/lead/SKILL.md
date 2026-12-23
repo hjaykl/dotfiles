@@ -28,7 +28,6 @@ The tools are Rex actions in `~/.config/rex/agents/`. They work the same for bot
 | `agent_draft` | What is typed in an agent's prompt right now. Non-empty means Jacob is typing there. |
 | `agent_name_tabs` | Rename tabs to `#<PR> <branch> (<agent>)`. `dry_run=true` lists. |
 | `agent_rebase` | Fetch, then ask agents behind the base, or built on `base=<merged branch>`, to rebase. `dry_run=true` lists. |
-| `agent_target` | Which agent gets Hunk review notes. |
 
 `agent_status` rows: `tab agent state branch pr pr_draft ci review behind ahead base dirty block_id window_id session_id cwd url`.
 - `state` is the agent's own report: `blocked` (waiting on Jacob) > `error` > `done` (finished, unread) > `working` > `idle`.
@@ -91,7 +90,7 @@ Wait in the background, sort the findings you agree with, then tell Jacob. Close
 
 **After a PR merges**: `agent_rebase base=<merged-branch> dry_run=true`, show Jacob, then run it for real. Start a wait for each agent in `asked`. Report who rebased cleanly and who hit conflicts, then check that `agent_status fresh=true` shows `behind` at 0.
 
-**Name tabs after PRs**: `agent_name_tabs dry_run=true`, show Jacob, then run it for real. The ` ◉ hunk` mark is kept.
+**Name tabs after PRs**: `agent_name_tabs dry_run=true`, show Jacob, then run it for real.
 
 ## Restarts
 

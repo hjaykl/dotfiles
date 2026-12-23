@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Open something for Jacob to comment on, in a split beside the agent that runs
+# this. His comments arrive in that agent's prompt. (The ask-review skill.)
+#
+#   ask-review FILE.md             a Markdown document, rendered (mdd-notes)
+#   ask-review diff [args...]      code changes in Hunk; no args: the working tree
+#   ask-review show REF            a commit in Hunk
+#
+# Leaves the focus where it is. What is already open in this tab isn't opened
+# twice: it reloads by itself.
+set -euo pipefail
+die() { echo "ask-review: $*" >&2; exit 1; }
+
+me="${REX_BLOCK:-}"
+[ -n "$me" ] || die "not in Rex"
+command -v rex >/dev/null 2>&1 || die "no rex command"
+
+case "${1:-}" in
+  diff)
+    shift
+    label="review: diff${*:+ $*}"
+    cmd=("$HOME/.bin/hunk-open" --run diff --watch "$@")
+    ;;
+  show)
+    [ $# -eq 2 ] || die "usage: ask-review show REF"
+    git rev-parse --verify --quiet "$2^{commit}" >/dev/null || die "no commit $2 here"
+    label="review: $2"
+    cmd=("$HOME/.bin/hunk-open" --run show "$2")
+    ;;
+  *.md | *.mdx | *.markdown)
+    [ $# -eq 1 ] || die "one file at a time"
+    [ -f "$1" ] || die "no file $1"
+    file="$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")"
+    label="review: $file"
+    if [ -x "$HOME/.local/bin/mdd-notes" ]; then
+      cmd=("$HOME/.local/bin/mdd-notes" "$file")
+    else # not on this machine: the whole file in Hunk, as added lines
+      empty="${TMPDIR:-/tmp}/ask-review-empty.md"
+      : > "$empty"
+      cmd=("$HOME/.bin/hunk-open" --run diff --watch --files "$empty" "$file")
+    fi
+    ;;
+  *) die "usage: ask-review FILE.md | diff [args...] | show REF" ;;
+esac
+
+blocks=$(rex block ls -s "$me" --json)
+if jq -e --arg me "$me" --arg label "$label" '.blocks
+    | (map(select(.block_id == $me))[0].window_id) as $tab
+    | any(.[]; .window_id == $tab and .label == $label)' <<<"$blocks" >/dev/null; then
+  echo "Already open beside you: $label"
+  exit 0
+fi
+
+# HUNK_AGENT: the notes come to this agent, also with another one in the tab.
+rex split -s "$me" -b "$me" --split=right --focus=false --label "$label" -c "$PWD" \
+  --env HUNK_AGENT="$me" --json -- "${cmd[@]}" >/dev/null || die "couldn't open a split"
+echo "Opened beside you: $label"
+echo "Now end your turn. Jacob's comments arrive as messages."

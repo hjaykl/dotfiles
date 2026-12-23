@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Coding agents in this Rex session: the Rex side of Hunk's agent-send
-# extension (~/.config/hunk/extensions/agent-send.ts) and of hunk-listen.
+# extension (~/.config/hunk/extensions/agent-send.ts).
 #
 #   rex-agent is-agent BLOCK    exit 0 when BLOCK runs a coding agent
-#   rex-agent target            print the block to send Hunk notes to: the
-#                               listener (hunk-listen), else the only agent
+#   rex-agent target            print the agent in this block's tab (or this
+#                               block), else the session's only agent
 #   rex-agent send BLOCK FILE   paste FILE into BLOCK's prompt and submit it
 #   rex-agent draft BLOCK       print what is typed in BLOCK's prompt
 #   rex-agent wait BLOCK [SECS] wait until BLOCK's agent has answered (after
@@ -47,7 +47,7 @@ cli() {
 
 case "${1:-}" in
   is-agent) [ $# -eq 2 ] || die "usage: rex-agent is-agent BLOCK"; cli cmd=is-agent block="$2" >/dev/null ;;
-  target) cli cmd=target ;;
+  target) cli cmd=target ${REX_BLOCK:+block="$REX_BLOCK"} ;;
   draft) [ $# -eq 2 ] || die "usage: rex-agent draft BLOCK"; cli cmd=draft block="$2" ;;
   send)
     [ $# -eq 3 ] || die "usage: rex-agent send BLOCK FILE"

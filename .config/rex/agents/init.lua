@@ -3,7 +3,6 @@
 -- entry and `rex do <name> key=value --json`, for you and for agents.
 --
 --   agent_ls                    the agent panes (session, or all=true)
---   agent_target                the block Hunk notes go to
 --   agent_draft block=…         what is typed in an agent's prompt
 --   agent_spawn …               start claude / pi in a new tab or a split
 --   agent_send block=… text=…   message an agent (waits for you to finish typing in it)
@@ -32,7 +31,6 @@ local app_select = dofile(HERE .. "/../app_select.lua")
 local HOME = os.getenv("HOME") or ""
 -- The `rex` command. Rex's server may not have it on its PATH, so name the file.
 local REX = HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
-local HUNK_MARK = " ◉ hunk"
 
 -- `session=<id>` names a session, `all=true` means every one; else the
 -- action's own.
@@ -66,19 +64,6 @@ rex.action{
       a.branch = g and g.branch or nil
     end
     return out
-  end,
-}
-
-rex.action{
-  name = "agent_target",
-  title = "Agents: Hunk Target",
-  description = "The block Hunk review notes go to: the session's listener, else its only agent.",
-  category = "Agents",
-  args = { session = "string?" },
-  run = function(ctx, args)
-    local target, why = lib.target(args.session or ctx.session_id)
-    if not target then error(why, 0) end
-    return target
   end,
 }
 
@@ -261,20 +246,10 @@ rex.action{
 }
 rex.bind("cmd+shift+f", "agent_pick")
 
--- hunk-listen keeps the label a listener's tab had before " ◉ hunk" (line 2
--- of its state file) to put back later. Keep that in step with a rename.
-local function update_listener_label(session_id, block_id, label)
-  local path = lib.LISTENER_DIR .. "/rex-" .. lib.uuid(session_id) .. ".listener"
-  local text = lib.read_file(path)
-  if not text then return end
-  local first = text:match("^[^\n]*")
-  if first == block_id then lib.write_file(path, first .. "\n" .. label .. "\n") end
-end
-
 rex.action{
   name = "agent_name_tabs",
   title = "Agents: Name Tabs after PRs",
-  description = "Rename each agent's tab to \"#<PR> <branch> (<agent>)\" (or \"<branch> (<agent>)\" with no PR), keeping a ◉ hunk mark. dry_run=true only lists.",
+  description = "Rename each agent's tab to \"#<PR> <branch> (<agent>)\" (or \"<branch> (<agent>)\" with no PR). dry_run=true only lists.",
   category = "Agents",
   args = { session = "string?", all = "boolean?", dry_run = "boolean?" },
   run = function(ctx, args)
@@ -291,15 +266,12 @@ rex.action{
     for _, r in ipairs(status_rows(sid)) do
       if r.branch and not done[r.window_id] then
         done[r.window_id] = true
-        local base = (r.pr and ("#" .. r.pr .. " ") or "") .. r.branch .. " (" .. r.agent .. ")"
+        local label = (r.pr and ("#" .. r.pr .. " ") or "") .. r.branch .. " (" .. r.agent .. ")"
         local old = current[r.window_id] or ""
-        local marked = old:sub(-#HUNK_MARK) == HUNK_MARK
-        local label = base .. (marked and HUNK_MARK or "")
         if label ~= old then
           changes[#changes + 1] = { window_id = r.window_id, from = old, to = label }
           if not args.dry_run then
             rex.call("session.set_window_label", { session_id = r.session_id, window_id = r.window_id, label = label })
-            if marked then update_listener_label(r.session_id, r.block_id, base) end
           end
         end
       end
