@@ -19,6 +19,11 @@
     "nvim-eslint": {
       "rev": "3c893af4152a417742e6ce96d9468b3f26359006",
       "src": "https://github.com/esmuellert/nvim-eslint"
+    },
+    "nvim-treesitter": {
+      "rev": "bd2f04e914c14758628908b07439165861055615",
+      "src": "https://github.com/nvim-treesitter/nvim-treesitter",
+      "version": "'main'"
     }
   }
 }
