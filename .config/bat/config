@@ -1,0 +1,4 @@
+# Themes in themes/ need `bat cache --build` (install.sh runs it).
+--theme=auto
+--theme-dark="Merino Dark"
+--theme-light="Merino Light"

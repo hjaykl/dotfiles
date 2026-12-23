@@ -8,39 +8,39 @@
 [interactive]
 	diffFilter = delta --color-only
 [delta]
-	features = vague
+	features = merino
 	navigate = true
 	line-numbers = true
 	hyperlinks = true
-	syntax-theme = vague
+	syntax-theme = Merino Dark
 
-[delta "vague"]
-	minus-style                   = syntax "#3b242a"
-	minus-emph-style              = syntax bold "#6d3840"
-	minus-empty-line-marker-style = normal "#3b242a"
-	plus-style                    = syntax "#293125"
-	plus-emph-style               = syntax bold "#3d5535"
-	plus-empty-line-marker-style  = normal "#293125"
-	line-numbers-minus-style      = "#d8647e"
-	line-numbers-plus-style       = "#7fa563"
-	line-numbers-zero-style       = "#606079"
-	line-numbers-left-style       = "#252530"
-	line-numbers-right-style      = "#252530"
-	file-style                    = "#6e94b2" bold
-	file-decoration-style         = "#606079" ul
-	hunk-header-style             = "#aeaed1" bold
-	hunk-header-decoration-style  = "#606079" box
-	hunk-header-file-style        = "#6e94b2"
-	hunk-header-line-number-style = "#f3be7c"
-	commit-style                  = "#e8b589" bold
-	commit-decoration-style       = "#606079" ul
-	blame-palette                 = "#141415" "#1c1c24" "#252530" "#333738"
+[delta "merino"]
+	minus-style                   = syntax "#2e2125"
+	minus-emph-style              = syntax bold "#6b2b2f"
+	minus-empty-line-marker-style = normal "#2e2125"
+	plus-style                    = syntax "#162822"
+	plus-emph-style               = syntax bold "#1f5a2e"
+	plus-empty-line-marker-style  = normal "#162822"
+	line-numbers-minus-style      = "#ff7b72"
+	line-numbers-plus-style       = "#3fb950"
+	line-numbers-zero-style       = "#666a6f"
+	line-numbers-left-style       = "#2e3135"
+	line-numbers-right-style      = "#2e3135"
+	file-style                    = "#58a6ff" bold
+	file-decoration-style         = "#666a6f" ul
+	hunk-header-style             = "#d2a8ff" bold
+	hunk-header-decoration-style  = "#666a6f" box
+	hunk-header-file-style        = "#58a6ff"
+	hunk-header-line-number-style = "#d29922"
+	commit-style                  = "#a5d6ff" bold
+	commit-decoration-style       = "#666a6f" ul
+	blame-palette                 = "#0d1117" "#131519" "#1d2127" "#2e3135"
 	merge-conflict-begin-symbol                        = ⌃
 	merge-conflict-end-symbol                          = ⌄
-	merge-conflict-ours-diff-header-style              = "#6e94b2" bold
-	merge-conflict-ours-diff-header-decoration-style   = "#606079" box
-	merge-conflict-theirs-diff-header-style            = "#c48282" bold
-	merge-conflict-theirs-diff-header-decoration-style = "#606079" box
+	merge-conflict-ours-diff-header-style              = "#58a6ff" bold
+	merge-conflict-ours-diff-header-decoration-style   = "#666a6f" box
+	merge-conflict-theirs-diff-header-style            = "#bc8cff" bold
+	merge-conflict-theirs-diff-header-decoration-style = "#666a6f" box
 [merge]
 	conflictstyle = zdiff3
 [diff]

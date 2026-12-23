@@ -26,6 +26,10 @@ mkdir -p "$HOME/.agents/skills"
 echo "==> Linking dotfiles via stow..."
 stow --target="$HOME" --restow .
 
+# --- bat themes (also used by delta) ---
+echo "==> Building bat's theme cache..."
+bat cache --build >/dev/null
+
 # --- Shared agent instructions (.agents/AGENTS.md) ---
 # One file for every coding agent: Claude Code reads ~/.claude/CLAUDE.md, pi
 # ~/.pi/agent/AGENTS.md (linked in the pi section). The repo's own

@@ -1,2 +1,3 @@
 [flavor]
-dark = "vague"
+dark = "merino-dark"
+light = "merino-light"

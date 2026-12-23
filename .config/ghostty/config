@@ -1,4 +1,4 @@
-theme = vague
+theme = light:Merino Light,dark:Merino Dark
 shell-integration-features = no-cursor
 
 macos-option-as-alt = true
