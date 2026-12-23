@@ -260,6 +260,37 @@ end
 
 local PICK_LIMIT = 2000
 
+-- The file or folder shown by the focused explorer pane, and its layer: the
+-- file browser's selection, or the file in the viewer opened from it (its title
+-- is the file's name; the folder is the browser's). Nil in any other pane.
+local function explorer_item(ctx)
+  if not ctx.block_id then return nil end
+  local function call(block_id, method)
+    return rex.call("block.method", { session_id = ctx.session_id, block_id = block_id, method = method }) or {}
+  end
+  local view = rex.session.view{} or {}
+  for _, window in ipairs(view.windows or {}) do
+    for _, layer in ipairs(window.layers or {}) do
+      local focused, browser
+      for _, block in ipairs(layer.blocks or {}) do
+        if block.block_id == ctx.block_id then focused = block end
+        if block.flavor == "com.superlogical.fs.browser" then browser = block end
+      end
+      if focused and focused.flavor == "com.superlogical.fs.browser" then
+        local items = call(focused.block_id, "selected").items
+        return items and items[1], layer
+      elseif focused and browser and focused.flavor == "com.superlogical.viewer.file" then
+        local name = call(focused.block_id, "title").title
+        local folder = (call(browser.block_id, "pwd").pwd or ""):match("^file://[^/]*(/.*)$")
+        if not name or name == "" or not folder then return nil end
+        folder = folder:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)
+        return { kind = "file", path = folder:gsub("/$", "") .. "/" .. name }, layer
+      end
+    end
+  end
+  return nil
+end
+
 -- cmd+o: a file under the focused pane's folder, opened in the session's
 -- nvim. A folder with more files than the palette takes gets the fzf popup
 -- (nvim-pick-files) instead. `file=PATH` opens that file without asking.
@@ -269,11 +300,15 @@ rex.action{
   category = "Workflow",
   args = { file = "string?" },
   run = function(ctx, args)
-    local cwd = focused_process(ctx).cwd
+    -- In the explorer (cmd+e): the highlighted file, or a pick from the
+    -- highlighted folder. A popup explorer closes once the file is open.
+    local item, layer = explorer_item(ctx)
+    local cwd = item and (item.kind == "directory" and item.path or item.path:match("^(.*)/[^/]*$"))
+      or focused_process(ctx).cwd
     if not cwd then
       error("pick_files: no focused terminal", 0)
     end
-    local file = args.file
+    local file = args.file or (item and item.kind == "file" and item.path) or nil
     if not file then
       local items = {}
       local listed = script(ctx, {
@@ -296,6 +331,9 @@ rex.action{
       end
     end
     script(ctx, { "nvr", file }, cwd)
+    if layer and layer.kind == "floating" then
+      rex.session.close_layer{ layer_id = layer.layer_id }
+    end
   end,
 }
 rex.bind("cmd+o", "pick_files")
@@ -334,6 +372,87 @@ rex.action{
 }
 rex.bind("cmd+/", "pick_buffers")
 
+-- cmd+e: Rex's file browser as a popup, in the focused pane's folder. From the
+-- nvim block it opens on the file being edited. Enter shows a file in Rex's
+-- viewer; cmd+o opens it in nvim (pick_files, above). A server without the
+-- browser (before 1.1.0, such as the mini's 1.0.1) gets Yazi instead.
+local browser_flavor = "com.superlogical.fs.browser"
+
+-- Move the browser's selection to `path`, once its folder has loaded. Run from
+-- a timer, after the action: the browser starts when the app shows it.
+local function select_in_browser(session_id, block_id, path)
+  local function call(method)
+    return rex.call("block.method", { session_id = session_id, block_id = block_id, method = method })
+  end
+  local function selected()
+    local got = call("selected")
+    local item = got and got.items and got.items[1]
+    return item and item.path
+  end
+  local at
+  for _ = 1, 40 do
+    at = selected()
+    if at then break end
+    rex.sleep(0.05)
+  end
+  for _ = 1, 500 do
+    if not at or at == path then return end
+    call("select_next")
+    local now = selected()
+    if now == at then return end
+    at = now
+  end
+end
+
+rex.action{
+  name = "explorer",
+  title = "Files",
+  category = "Workflow",
+  run = function(ctx)
+    if close_popups("explorer") or close_popups("yazi") then
+      return
+    end
+    local foreground = focused_process(ctx)
+    local from_nvim = (foreground.name or ""):lower() == "nvim"
+    local folder, file = foreground.cwd, nil
+    if from_nvim then
+      local ok, out = pcall(script, ctx, {
+        "bash", "-c",
+        '. "$HOME/.bin/lib/nvim-session.sh"; nvim --server "$(nvs_sock)" --remote-expr "expand(\'%:p\')" </dev/null; true',
+      })
+      file = ok and out:match("^(/[^\n]+)") or nil
+      local found = file and io.open(file)
+      if found then
+        found:close()
+        folder = file:match("^(.*)/[^/]*$")
+      else
+        file = nil
+      end
+    end
+    local layer, err = rex.session.new_layer{
+      bounds = { x = 0.08, y = 0.10, w = 0.84, h = 0.80 },
+      focus = true,
+      layout = rex.layout.block{
+        flavor = browser_flavor,
+        label = "explorer",
+        options = { working_dir = folder },
+      },
+    }
+    if err ~= nil then
+      return new_popup(ctx, "yazi", "Yazi", { "nvim-yazi", foreground.cwd or "", from_nvim and "nvim" or "" }, { 0.10, 0.08 })
+    end
+    if file then
+      for _, block in ipairs((rex.session.list_blocks{} or {}).blocks or {}) do
+        if block.layer_id == layer.layer_id and block.flavor == browser_flavor then
+          local session_id, block_id = ctx.session_id, block.block_id
+          rex.after(0.05, function() select_in_browser(session_id, block_id, file) end)
+        end
+      end
+    end
+  end,
+}
+rex.bind("cmd+e", "explorer")
+
 popup("grep", "Grep -> nvim", "cmd+s", { "nvim-grep" }, { 0.07, 0.05 })
 
 -- Worktrees as sessions (~/.bin/wt-ui, on ~/.bin/wt): the repos open in any
@@ -341,16 +460,8 @@ popup("grep", "Grep -> nvim", "cmd+s", { "nvim-grep" }, { 0.07, 0.05 })
 -- session.
 popup("worktrees", "Worktrees", "cmd+;", { "wt-ui" }, { 0.10, 0.06 })
 
--- Yazi and Lazygit are popups too, and start anew each time. Opening a file
--- from either (nvr, lazygit-edit), or a Hunk review from Lazygit, closes the
--- popup and goes there.
-
--- Started from the nvim block, Yazi opens on the file being edited.
-popup("yazi", "Yazi", "cmd+e", function(foreground)
-  local from_nvim = (foreground.name or ""):lower() == "nvim"
-  return { "nvim-yazi", foreground.cwd or "", from_nvim and "nvim" or "" }
-end, { 0.10, 0.08 })
-
+-- Lazygit is a popup too, and starts anew each time. Opening a file from it
+-- (lazygit-edit), or a Hunk review, closes the popup and goes there.
 popup("lazygit", "Lazygit", "cmd+g", { "lazygit" }, { 0.05, 0.04 })
 
 -- The board screen (~/Dev/board-screen), over any session. Only a view:
