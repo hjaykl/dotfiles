@@ -6,4 +6,3 @@ npm install -g @vtsls/language-server
 npm install -g vscode-langservers-extracted
 npm install -g @fsouza/prettierd
 npm install -g prettier
-npm install -g eslint_d

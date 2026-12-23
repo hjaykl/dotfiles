@@ -107,7 +107,7 @@ Use the research from step 2 to make a confident recommendation. Tell the user "
 | Language    | Formatter             | Notes                                                   |
 |-------------|-----------------------|---------------------------------------------------------|
 | Lua         | stylua                |                                                         |
-| JS/TS/etc   | prettierd, eslint_d   | Match existing entries in conform.lua                   |
+| JS/TS/etc   | prettierd             | Match existing entries in conform.lua                   |
 | Python      | ruff (or black)       | Ruff doubles as LSP                                     |
 | Go          | LSP-native            | Skip conform unless asked                               |
 | Rust        | LSP-native            | Skip conform unless asked                               |
