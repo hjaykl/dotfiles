@@ -22,6 +22,7 @@
 --                     when the session is this server's own (or none
 --                     answered), and the caller queues session.select to
 --                     ctx.client_id as before. Never raises.
+--   M.session_at(n)   the nth session in the app's sidebar order (below)
 
 ---@diagnostic disable: undefined-global
 
@@ -52,7 +53,9 @@ local function hosts()
   local ok, all = pcall(function() return out and rex.json and rex.json.decode(out) end)
   local labels = {}
   for _, h in ipairs(ok and all and all.hosts or {}) do
-    if h.label and h.label ~= "" and h.reached ~= false then labels[#labels + 1] = h.label end
+    -- Rex 1.1 nests the host's own fields under "host".
+    local label = (h.host or h).label
+    if label and label ~= "" and h.reached ~= false then labels[#labels + 1] = label end
   end
   return labels
 end
@@ -66,6 +69,27 @@ function M.select(session, window)
     for _, a in ipairs(args) do argv[#argv + 1] = a end
     -- Fails ("not found") on a host that doesn't hold the session.
     if exec(argv, 5) then return true end
+  end
+  return false
+end
+
+-- The app's `index`th session, as its sidebar lists them: this server's, then
+-- each host's. Shows it on the tab it was last on. False when there is none;
+-- for one of this server's own, returns its id for the caller to queue.
+function M.session_at(index)
+  local own = rex.call("session.list", {})
+  own = own and own.sessions or {}
+  if own[index] then return own[index].session_id end
+  index = index - #own
+  for _, host in ipairs(hosts()) do
+    local out = exec({ REX, "-S", host, "ls", "--json" }, 3)
+    local ok, list = pcall(function() return out and rex.json.decode(out).sessions end)
+    list = ok and list or {}
+    if list[index] then
+      exec({ REX, "-S", host, "-C", M.computer or "", "do", "session.select", "session_id=" .. list[index].session_id }, 5)
+      return true
+    end
+    index = index - #list
   end
   return false
 end

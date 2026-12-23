@@ -566,6 +566,25 @@ local function show_window(ctx, window_id)
   end
 end
 
+-- cmd+ctrl+1 to 9: that session, in sidebar order (this Mac's, then each
+-- host's), on the tab it was last on. Not cmd+shift: macOS keeps 3, 4 and 5
+-- for screenshots. Not cmd+opt: those are AeroSpace's workspaces.
+rex.action{
+  name = "goto_session",
+  title = "Go to Session Number",
+  category = "Workflow",
+  args = { index = "integer" },
+  run = function(_, args)
+    local session_id = app_select.session_at(args.index)
+    if type(session_id) == "string" then
+      rex.client.queue("session.select", { session_id = session_id })
+    end
+  end,
+}
+for index = 1, 9 do
+  rex.bind("cmd+ctrl+[Digit" .. index .. "]", "goto_session", { index = index })
+end
+
 local function find_window(label)
   local view = rex.session.view{}
   for _, window in ipairs(view and view.windows or {}) do
