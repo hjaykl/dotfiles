@@ -22,6 +22,11 @@ set -euo pipefail
 CLI="$HOME/.config/rex/agents/cli.lua"
 STATE="${XDG_RUNTIME_DIR:-/tmp}/hunk-notes"
 
+# The rex CLI isn't on PATH in commands run by Rex itself (cmd+shift+h).
+if ! command -v rex >/dev/null 2>&1; then
+  rex() { "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" "$@"; }
+fi
+
 die() { echo "$*" >&2; exit 1; }
 log() { { mkdir -p "$STATE" && printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >> "$STATE/rex-agent.log"; } 2>/dev/null || true; }
 
