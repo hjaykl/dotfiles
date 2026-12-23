@@ -7,6 +7,7 @@ set -e
 
 sock=$(nvs_sock 2>/dev/null) || exec nvim "$@"
 mkdir -p "$NVS_DIR"
+nvs_drop_closed
 
 if nvs_alive "$sock"; then
   echo "nvim-server: session socket already bound at $sock — launching detached" >&2

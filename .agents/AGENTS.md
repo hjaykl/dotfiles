@@ -2,14 +2,15 @@
 
 <!-- Shared by every coding agent: ~/.claude/CLAUDE.md and ~/.pi/agent/AGENTS.md link here. -->
 
-My terminal is Rex. `$REX_SESSION` and `$REX_BLOCK` say which session and
-pane (block) you run in; I may be looking at a different tab.
+My terminal is Rex. `$REX_BLOCK` says which pane (block) you run in, and works
+anywhere a session is asked for (`rex whoami --json` has the session id); I may
+be looking at a different tab.
 
 ## Rex
 - Use the `rex` CLI for tabs, panes and other terminals (the `rex` skill has
   the guide).
 - Slow commands I may want to watch (builds, test suites, servers): run them
-  in a background tab, `rex run -s "$REX_SESSION" --focus=false --label <name> -- <cmd>`,
+  in a background tab, `rex run -s "$REX_BLOCK" --focus=false --label <name> -- <cmd>`,
   then `rex wait <block>` (in a background shell) and `rex capture -b <block> --trim`.
 - Don't move my view: pass `--focus=false`, and switch tabs only when I ask.
 - Never stop Rex or restart its server, and only close tabs and blocks you

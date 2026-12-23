@@ -12,6 +12,13 @@ if ! command -v rex >/dev/null 2>&1; then
   rex() { "$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex" "$@"; }
 fi
 
+# Rex sets only REX_BLOCK in its terminals (REX_SESSION went away in
+# 0.1.0-preview.23), so look the session up from it.
+if [ -z "${REX_SESSION:-}" ] && [ -n "${REX_BLOCK:-}" ]; then
+  REX_SESSION=$(rex whoami --json 2>/dev/null | jq -r '.session_id // empty' 2>/dev/null) || true
+  if [ -n "$REX_SESSION" ]; then export REX_SESSION; else unset REX_SESSION; fi
+fi
+
 # Session key (socket basename): rex-<session id>.
 nvs_key() {
   if [ -n "${NVIM_SESSION:-}" ]; then printf '%s' "$NVIM_SESSION"; return 0; fi
@@ -27,6 +34,20 @@ nvs_state() { local k; k=$(nvs_key) || return 1; printf '%s/%s.%s' "$NVS_DIR" "$
 
 # Is a live nvim listening on $1?
 nvs_alive() { [ -S "$1" ] && nvim --server "$1" --remote-expr '1' </dev/null >/dev/null 2>&1; }
+
+# A closed tab keeps running for a while so that closing it can be undone, and
+# its nvim still answers although it can't be shown. Take the socket from it, so
+# a new one can start. (Undoing the close brings that nvim back without it.)
+nvs_drop_closed() {
+  local sock block
+  sock=$(nvs_sock) || return 0
+  block=$(cat "$(nvs_state block)" 2>/dev/null || true)
+  [ -n "$block" ] && nvs_alive "$sock" || return 0
+  rex block ls -s "$(nvs_session)" --json 2>/dev/null | jq -e --arg b "$block" \
+    'type == "object" and ([.. | .block_id? // empty] | index($b) | not)' >/dev/null 2>&1 || return 0
+  nvim --server "$sock" --remote-expr 'serverstop(v:servername)' </dev/null >/dev/null 2>&1 || true
+  rm -f "$sock" "$(nvs_state block)"
+}
 
 # Print an error; in a popup, hold it on screen long enough to read.
 nvs_die() {
@@ -99,6 +120,7 @@ nvs_wait() {
 nvs_require() {
   local sock
   sock=$(nvs_sock) || nvs_die "nvim-server: not in Rex"
+  nvs_drop_closed
   if nvs_alive "$sock"; then printf '%s' "$sock"; return 0; fi
   echo "nvim-server: starting one…" >&2
   nvs_start || nvs_die "nvim-server: couldn't start one"

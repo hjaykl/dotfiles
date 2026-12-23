@@ -108,7 +108,7 @@ export PATH="$HOME/.local/bin:$HOME/.bin:$PATH"
 # In Rex, `nvim` is the session's nvim-server (socket for the pickers,
 # popups and Hunk); if one is already running, plain nvim.
 nvim() {
-  if [[ -n $REX_SESSION ]]; then
+  if [[ -n $REX_BLOCK ]]; then
     nvim-server "$@"
   else
     command nvim "$@"
@@ -119,7 +119,7 @@ nvim() {
 # (started if it isn't running). The wrapper is named "nvim" so hunk passes
 # +LINE.
 hunk() {
-  if [[ -n $REX_SESSION ]]; then
+  if [[ -n $REX_BLOCK ]]; then
     EDITOR="$HOME/.bin/lib/nvr-as-nvim/nvim" command hunk "$@"
   else
     command hunk "$@"

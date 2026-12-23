@@ -59,7 +59,7 @@ You may be working in some other project when this comes up. Make the change in 
 | Rex `init.lua` / `board/` / `agents/` | `rex config check`, then `rex config reload`. Try one action first with `rex do ~/.config/rex/init.lua --action <name> …`. Agent tools: `rex do ~/.config/rex/agents/test/run.lua`. |
 | nvim | `:restart` in nvim (0.12), or quit and reopen. Don't restart Jacob's nvim without asking. Test headless with `nvim --headless -c 'qa'` (errors print). |
 | zsh | New shells pick it up. Check with `zsh -n ~/.zshrc`. Don't `exec zsh` in Jacob's panes. |
-| git, lazygit, yazi, Hunk, wt | Next time they start. lazygit and yazi are Rex popups, so they start fresh each time. |
+| git, lazygit, yazi, Hunk, wt | Next time they start. lazygit is a Rex popup, so it starts fresh each time. yazi is only the fallback for cmd+e, on Rex servers without the file browser. |
 | bat theme | `bat cache --build` |
 | AeroSpace | `aerospace reload-config` |
 | Ghostty | Reload config in the app (cmd+shift+,) |
@@ -100,7 +100,7 @@ Run the whole thing after pulling on another machine, or after adding a tool or 
 | npm globals | `./install-npm.sh` |
 | Everything, e.g. after a pull | `./install.sh` |
 
-It takes a few minutes and prints `==> …` per step. Run it in a background Rex tab so Jacob can watch: `rex run -s "$REX_SESSION" --focus=false --label install -c ~/.dotfiles -- ./install.sh`, then `rex wait` / `rex capture`. Read the output for failures. Some steps only warn: Rex not installed, Gitea variables missing.
+It takes a few minutes and prints `==> …` per step. Run it in a background Rex tab so Jacob can watch: `rex run -s "$REX_BLOCK" --focus=false --label install -c ~/.dotfiles -- ./install.sh`, then `rex wait` / `rex capture`. Read the output for failures. Some steps only warn: Rex not installed, Gitea variables missing.
 
 ## Handing it to another agent
 
