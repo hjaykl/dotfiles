@@ -74,5 +74,19 @@ vim.api.nvim_create_autocmd({ "FocusGained", "BufEnter" }, {
   end,
 })
 
+-- The same while nvim sits idle, so an agent's edits show up as it makes them.
+-- Not while typing, and not for a buffer with unsaved changes: that one asks
+-- which version to keep, which can wait for the events above.
+local reload_timer = assert(vim.uv.new_timer())
+reload_timer:start(1000, 1000, vim.schedule_wrap(function()
+  if vim.api.nvim_get_mode().mode ~= "n" or vim.fn.getcmdwintype() ~= "" then return end
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "" and not vim.bo[buf].modified
+      and vim.api.nvim_buf_get_name(buf) ~= "" then
+      vim.cmd("silent! checktime " .. buf)
+    end
+  end
+end))
+
 -- Disable markdown ftplugin overriding tabstop/shiftwidth to 4
 vim.g.markdown_recommended_style = 0
