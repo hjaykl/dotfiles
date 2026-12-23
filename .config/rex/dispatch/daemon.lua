@@ -22,6 +22,7 @@ D.__index = D
 
 D.BEAT = 5          -- seconds between heartbeats
 D.ASK = 30          -- seconds between asking Rex about every pane
+D.UNSENT = 5        -- seconds between looks at a message that was typed and is not confirmed
 D.KEEP = 30         -- seconds between looks at the kept programs
 D.STARTS = 3        -- this many starts of a kept program ...
 D.STARTS_IN = 600   -- ... within this long, and it is left alone as long again
@@ -258,6 +259,25 @@ function D:attempt(r, name, fn)
   return false, why, f == nil
 end
 
+-- A harness has a message within a second of its being typed. One that takes
+-- longer may be in the box still, its Enter lost (seen once, DEV-21079).
+function D:unsent(r)
+  local now = self.clock()
+  for _, m in ipairs(r.snap.messages or {}) do
+    if m.status == "typed" and m.how == "typed" then
+      local last = r.looked and r.looked.msg == m.msg and r.looked.at or self.reduce.epoch(m.typed)
+      if now - last < D.UNSENT then return end
+      r.looked = { msg = m.msg, at = now }
+      -- As before typing: Enter would answer a prompt only Rex knows of yet.
+      if r.snap.state == "waiting" or r.snap.alive ~= true or self:ask(r) then return end
+      local how, code, message = self.ops.press_enter(r.run, m.msg)
+      if not how then self:log(string.format("%s: enter %s: %s: %s", r.run, m.msg, tostring(code), tostring(message))) end
+      self:catch_up(r)
+      return
+    end
+  end
+end
+
 -- The pass ------------------------------------------------------------------
 
 function D:pass(run)
@@ -288,6 +308,7 @@ function D:pass(run)
       self:catch_up(r)
     end
   end
+  self:unsent(r)
   local settled = #due.lines == 0 and #due.ops == 0 and not due.next and r.snap.lines == lines
   self:save(r)
   if settled and self.reduce.TERMINAL[r.snap.state] then self:wind_up(r) end

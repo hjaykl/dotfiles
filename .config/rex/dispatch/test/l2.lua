@@ -359,6 +359,24 @@ check("draft: a shell", claude.draft(read(AGENTS .. "shell.vt")), nil)
 check("draft: no screen", claude.draft(nil), nil)
 
 local RULE = ("─"):rep(80)
+-- A message that is still in the box (as Claude Code 2.1.357 shows it), and only that.
+local function box(text) return "⏺ OK\n\n" .. RULE .. "\n❯ " .. text .. "\n" .. RULE .. "\n  ⏵⏵ auto mode on\n" end
+local LONG = "one\n" .. ("a line\n"):rep(88) .. "end"
+local TALL = ("word "):rep(150) .. "end"
+for _, c in ipairs{
+  { "a short one", "Reply with\n    exactly: HI", "Reply with\n  exactly: HI", true },
+  { "a long one", "[Pasted text #3 +89 lines]", LONG, true },
+  { "a long one on one line", "[Pasted text #1]", ("word "):rep(400), true },
+  { "a tall box, scrolled", ("word "):rep(60) .. "end", TALL, true },
+  { "sent: an empty box", "", "HI", false },
+  { "someone's draft", "I was typing", "HI", false },
+  { "a draft after it", "HI and", "HI", false },
+  { "a draft after a long one", "[Pasted text #3 +89 lines] and", LONG, false },
+  { "someone's own paste", "[Pasted text #3 +12 lines]", LONG, false },
+  { "a draft like its end", "word end", TALL, false },
+} do check("unsent: " .. c[1], claude.unsent(box(c[2]), c[3]), c[4]) end
+check("unsent: no box to read", { claude.unsent(read(AGENTS .. "shell.vt"), "HI"), claude.unsent(nil, "HI") }, { false, false })
+
 -- As captured: a space is written as "cursor right", and a long path wraps.
 local TRUST = "~ $ claude\n" .. RULE .. "\n\27[1CTrust\27[1Cthis\27[1Cfolder?\r\n\r\n\27[1C\27[1m/tmp/some\27[1Crep\r\n"
   .. "\27[1Co\27[0m\r\n\r\n Files here can run code without asking."

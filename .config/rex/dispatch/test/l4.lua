@@ -329,9 +329,10 @@ if wanted("run") then -- messages, reporting, ending, adopting
   -- What this half works on.
   local r = keep(start{ label = "r" })
   local d = keep(start{ label = "d" })
+  local e = keep(start{ label = "e" })
   local new = keep(start{ new_session = "made" })
   local split = keep(start{ split = "below", anchor = r.block })
-  for _, run in ipairs{ r.run, d.run, split.run } do until_state(run, "idle") end
+  for _, run in ipairs{ r.run, d.run, e.run, split.run } do until_state(run, "idle") end
 
   -- ---- messages ----------------------------------------------------------------------------
   section("messages")
@@ -384,6 +385,23 @@ if wanted("run") then -- messages, reporting, ending, adopting
   check("deliver: and it is one message", ops.deliver(r.run, nasty.msg), "typed")
   wait_for("the one message", function() return store.read(store.path(r.run, "received/3")) end)
   check("deliver: whole", store.read(store.path(r.run, "received/3")), "a[201~\nrm -rf x\nb")
+
+  -- Typed, and its Enter lost: Enter alone is pressed, and only for that text.
+  local lost = act("dispatch_send", { run = e.run, text = "its Enter was lost" }).msg
+  check("enter: not for one still queued", ops.press_enter(e.run, lost), "not_there")
+  store.append(e.run, { src = "daemon", type = "msg_typed", msg = lost, how = "typed" })
+  type_only(e.block, "mine, ")
+  rex.sleep(0.5)
+  check("enter: not for someone's draft", ops.press_enter(e.run, lost), "not_there")
+  type_only(e.block, string.rep("\127", 6) .. "its Enter was lost")
+  rex.sleep(0.5)
+  check("enter: pressed", ops.press_enter(e.run, lost), "pressed")
+  wait_for("the message sent late", function() return store.read(store.path(e.run, "received/2")) end)
+  check("enter: the text, once", store.read(store.path(e.run, "received/2")), "its Enter was lost")
+  rex.sleep(0.5)
+  check("enter: confirmed", ops.message_of(store.snapshot(e.run), lost).status, "delivered")
+  check("enter: not again", ops.press_enter(e.run, lost), "not_there")
+  check("enter: the screen is kept", store.exists(store.path(e.run, "unconfirmed-" .. lost .. ".vt")), true)
 
   -- The "(from …)" line: none when the caller's pane is not an agent.
   check("send: from a pane with no agent adds nothing",

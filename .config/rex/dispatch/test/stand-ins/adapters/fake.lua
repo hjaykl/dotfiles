@@ -51,5 +51,6 @@ return {
 
   exit_keys = function() return { { key = "escape" }, { wait = 0.3 }, { text = "/exit" }, { key = "enter" } } end,
   draft = function(vt) return lib.prompt_box_text(vt) end,
+  unsent = function(vt, text) return lib.prompt_box_text(vt) == text:gsub("%s", "") end,
   screen_wait = function() return nil end,
 }

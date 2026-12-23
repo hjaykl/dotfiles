@@ -141,6 +141,23 @@ function M.draft(vt)
   return lib.prompt_box_text(vt)
 end
 
+-- Is `text`, typed earlier, still in the box and not sent? Nothing else may be in
+-- there. Claude Code shows a long paste (some 800 characters, or a few lines) as
+-- "[Pasted text #1 +89 lines]", without the count when it is one line.
+function M.unsent(vt, text)
+  local box = M.draft(vt)
+  if not box or box == "" then return false end
+  local lines = box:match("^%[Pastedtext#%d+(.*)%]$")
+  if lines then
+    local _, n = text:gsub("\n", "")
+    return lines == (n == 0 and "" or "+" .. n .. "lines")
+  end
+  -- As prompt_box_text gives it: no blanks, no box edges.
+  local sent = text:gsub("\194\160", ""):gsub("%s", ""):gsub("│", "")
+  -- A tall box is scrolled to its end: that much of a message is nobody's draft.
+  return box == sent or (#box >= 200 and sent:sub(-#box) == box)
+end
+
 -- "Trust this folder?" comes before Claude Code has started, so no hook fires.
 -- Its selected answer is "No, exit": a bare Enter closes it.
 function M.screen_wait(vt)

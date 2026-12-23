@@ -628,6 +628,27 @@ function M.deliver(run, msg)
   return "typed"
 end
 
+-- A message that was typed and is not confirmed: if it is still in the box, whole
+-- and alone, only its Enter was lost, so press Enter. The text is never typed
+-- again. The screen is kept as unconfirmed-<msg>.vt, to say why it did not arrive.
+-- "pressed", "not_there" (sent after all, or nobody can tell), or nil, code, message.
+function M.press_enter(run, msg)
+  local snap, code, why = M.snapshot(run)
+  if not snap then return nil, code, why end
+  local m = message_of(snap, msg)
+  if not m or m.status ~= "typed" or m.how ~= "typed" then return "not_there" end
+  local vt = rexapi.screen(snap.block)
+  if not vt then return nil, "rex_failed", "cannot read pane " .. tostring(snap.block) end
+  store.write(store.path(run, "unconfirmed-" .. msg .. ".vt"), vt)
+  local adapter = M.adapter(snap.harness)
+  local text = store.read(store.path(run, "queue/" .. msg .. ".md"))
+  if not adapter or not adapter.unsent or not text or not adapter.unsent(vt, text) then return "not_there" end
+  local ok, err = rexapi.keys(snap.block, { { key = "enter" } })
+  if not ok then return nil, "rex_failed", err end
+  append(run, { type = "note", text = "message " .. msg .. " was typed but not sent: pressed Enter again" })
+  return "pressed"
+end
+
 -- ---- ending ----------------------------------------------------------------
 
 -- Send the keys that make the harness leave, unless the pane is already back

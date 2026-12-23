@@ -135,6 +135,10 @@ local function world(now)
     called("deliver", run, { msg = msg })
     return "typed"
   end
+  function ops.press_enter(run, msg)
+    called("press_enter", run, { msg = msg })
+    return "pressed"
+  end
   function ops.resume(run, opts)
     called("resume", run, { msg = opts.msg })
     if w.resume_fails then return nil, "no_conversation", "none" end
@@ -233,7 +237,10 @@ for _, name in ipairs(lines_of(sh('cd "$1" && for d in */; do [ -f "$d/due.json"
     check(name .. " #" .. i .. ": lines", got, case.lines)
     local want = {}
     for _, o in ipairs(case.ops) do want[#want + 1] = { op = o.op, msg = o.msg, force = o.force, run = run } end
-    check(name .. " #" .. i .. ": ops", w.calls, want)
+    -- Looking at an unconfirmed message is the script's own, not one of due's ops.
+    local did = {}
+    for _, c in ipairs(w.calls) do if c.op ~= "press_enter" then did[#did + 1] = c end end
+    check(name .. " #" .. i .. ": ops", did, want)
     check(name .. " #" .. i .. ": no errors", w.log, {})
   end
 end
@@ -393,6 +400,47 @@ do
   d = w.daemon()
   for _ = 1, 30 do w.now = w.now + 1 d:second() end
   check("a resume that fails backs off", #w.calls, 3)
+end
+
+-- Typed and not confirmed: looked at every 5 s, never typed again, and given up on as before.
+do
+  local function typed(how)
+    local w = world()
+    w.act = true
+    w.create("r1", { kind = "session" }) w.start("r1") w.up("r1")
+    w.add("r1", { src = "action", type = "msg_queued", msg = "m-000001", hash = "bbbbbbbbbbbbbbbb" })
+    w.add("r1", { src = "daemon", type = "msg_typed", msg = "m-000001", how = how })
+    return w, w.daemon()
+  end
+  local w, d = typed("typed")
+  for _ = 1, 4 do w.now = w.now + 1 d:second() end
+  check("unconfirmed for 4 s: left alone", #w.calls, 0)
+  w.now = w.now + 1 d:second()
+  check("for 5 s: Enter, if it is still in the box", w.calls, { { op = "press_enter", run = "r1", msg = "m-000001" } })
+  for _ = 1, 4 do w.now = w.now + 1 d:second() end
+  check("not each second", #w.calls, 1)
+  w.now = w.now + 1 d:second()
+  check("again 5 s on", #w.calls, 2)
+  w.add("r1", { src = "hook", type = "prompt", hash = "bbbbbbbbbbbbbbbb" })
+  for _ = 1, 20 do w.now = w.now + 1 d:second() end
+  check("confirmed: no more", #w.calls, 2)
+  check("and delivered", w.types("r1"):find("msg_delivered") ~= nil, true)
+
+  w, d = typed("typed")
+  for _ = 1, 130 do w.now = w.now + 1 d:second() end
+  check("never confirmed: still failed after 120 s", w.types("r1"):find("msg_failed") ~= nil, true)
+  local other = {}
+  for _, c in ipairs(w.calls) do if c.op ~= "press_enter" then other[#other + 1] = c end end
+  check("and never typed again", other, {})
+
+  w, d = typed("typed")
+  w.status["block:r1"] = { state = "blocked", kind = "permission", msg = "Bash" }
+  for _ = 1, 20 do w.now = w.now + 1 d:second() end
+  check("no Enter at a permission prompt", #w.calls, 0)
+
+  w, d = typed("handed")
+  for _ = 1, 20 do w.now = w.now + 1 d:second() end
+  check("handed over: there is no Enter to press", #w.calls, 0)
 end
 
 -- Killed at every step of a run, a fresh script carries on: the message is typed
