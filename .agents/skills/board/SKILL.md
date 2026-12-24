@@ -18,6 +18,8 @@ what Jacob said there outranks the plan. The repo's note, when your brief names 
 - **Stay in what the plan says you own.** Something out of scope is `issue new "title" --body "what and why"`.
 - **Tests**: you choose which to run: those your change touches, the whole suite only when the change is
   wide. A run that prints `waiting for a test slot` is queued, not stuck: let it wait.
+- **Scratch files**: don't delete old ones before a run. Give each run's output a new name. An `rm` with a
+  variable in its path, or beside `sh -c`, can stop you at a prompt nobody answers.
 
 ## Say where you are whenever you stop
 
