@@ -268,7 +268,8 @@ export default function (hunk: HunkExtensionAPI) {
     ctx.notify(`Sending ${count} to ${to.label}…`);
     // rex-agent holds the send while you are typing in the agent: say so.
     const d = await run(REX_AGENT, ["draft", to.address], 5000);
-    if (d.stdout.trim()) ctx.notify(`Waiting: you are typing in ${to.label}. The notes go once you send or clear that.`);
+    if (d.code !== 0) ctx.notify(`Waiting: can't see whether you are typing in ${to.label}. The notes go once its pane can be read.`);
+    else if (d.stdout.trim()) ctx.notify(`Waiting: you are typing in ${to.label}. The notes go once you send or clear that.`);
     const error = await send(to, text);
     if (error) {
       for (const [id, sig] of before) sig === undefined ? sent.delete(id) : sent.set(id, sig);

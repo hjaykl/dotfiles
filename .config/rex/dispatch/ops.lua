@@ -594,7 +594,8 @@ function M.send(run, text, opts)
 end
 
 -- Give a queued message to the harness: "typed", "draft" (someone is typing in
--- its box, or the box can't be read: nothing was typed), or nil, code, message.
+-- its box: nothing was typed), or nil, code, message; "unreadable" when nobody
+-- can tell what is in the box, so nothing was typed either.
 function M.deliver(run, msg)
   local snap, code, why = M.snapshot(run)
   if not snap then return nil, code, why end
@@ -617,9 +618,11 @@ function M.deliver(run, msg)
   end
   local text = store.read(store.path(run, "queue/" .. msg .. ".md"))
   if not text then return nil, "no_such_msg", "message " .. msg .. " has no file" end
-  local vt = rexapi.screen(snap.block)
-  if not vt then return nil, "rex_failed", "cannot read pane " .. tostring(snap.block) end
-  if adapter.draft(vt, snap) ~= "" then return "draft" end
+  local vt, unread = rexapi.screen(snap.block)
+  if not vt then return nil, "unreadable", "cannot read pane " .. tostring(snap.block) .. ": " .. tostring(unread) end
+  local draft = adapter.draft(vt, snap)
+  if not draft then return nil, "unreadable", "no input box on the screen of pane " .. tostring(snap.block) end
+  if draft ~= "" then return "draft" end
   -- The line before the keys. Killed in between, the message is never typed and
   -- ends `failed(unconfirmed)`; the other way round it would be typed twice.
   append(run, { type = "msg_typed", msg = msg, how = "typed" })
@@ -637,8 +640,8 @@ function M.press_enter(run, msg)
   if not snap then return nil, code, why end
   local m = message_of(snap, msg)
   if not m or m.status ~= "typed" or m.how ~= "typed" then return "not_there" end
-  local vt = rexapi.screen(snap.block)
-  if not vt then return nil, "rex_failed", "cannot read pane " .. tostring(snap.block) end
+  local vt, unread = rexapi.screen(snap.block)
+  if not vt then return nil, "unreadable", "cannot read pane " .. tostring(snap.block) .. ": " .. tostring(unread) end
   store.write(store.path(run, "unconfirmed-" .. msg .. ".vt"), vt)
   local adapter = M.adapter(snap.harness)
   local text = store.read(store.path(run, "queue/" .. msg .. ".md"))

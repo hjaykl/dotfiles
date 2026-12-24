@@ -13,8 +13,8 @@
 -- answer, read from its transcript. A lead agent runs it as a background
 -- task (Claude Code), or through the agent_wait tool (pi, rex.ts).
 --
--- send waits while the agent's prompt holds a draft (default up to 600 s,
--- or $HUNK_DRAFT_WAIT via the shim), then pastes and submits. Pass -s or
+-- send waits while the agent's prompt holds a draft or can't be read (default up
+-- to 600 s, or $HUNK_DRAFT_WAIT via the shim), then pastes and submits. Pass -s or
 -- -b to rex do to pick the session; by default it is the caller's.
 
 ---@diagnostic disable: undefined-global
@@ -46,7 +46,9 @@ elseif cmd == "target" then
   return target
 elseif cmd == "draft" then
   need_block()
-  return lib.draft(sid, block)
+  local draft, why = lib.draft(sid, block)
+  if not draft then error("could not read " .. block .. ": " .. why, 0) end
+  return draft
 elseif cmd == "send" then
   need_block()
   local text = args.text

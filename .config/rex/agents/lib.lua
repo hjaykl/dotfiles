@@ -207,6 +207,39 @@ function M.target(session_id, block)
   return nil, #agents .. " agents in this Rex session: open Hunk from the tab of the one that should get the notes"
 end
 
+-- ---- the screen ------------------------------------------------------------
+
+-- How much of a pane is read, from its end. As JSON a byte is at most six, so
+-- this always fits in one blob_read (960 KiB).
+M.SCREEN_BYTES = 160 * 1024
+
+-- The end of what a pane shows, as "vt" (the default) or "text": its screen and
+-- some scrollback, whatever the size of that. nil and Rex's reason when it can't
+-- be read, which says nothing about what is on it.
+--
+-- Rex has no way to ask for the screen alone, and `format` in one reply fails
+-- (too_large) once the scrollback is past 1 MiB, as any long agent's is. More than
+-- the screen is wanted anyway: Claude Code's prompt box grows with what is typed,
+-- and its top rule scrolls away. With max_bytes Rex keeps the rest to be read
+-- from any offset (only the last few such results, so asking often costs it nothing).
+function M.screen(session_id, block_id, format)
+  local function why(err)
+    -- Without the call's number, the same failure reads the same each time.
+    return (tostring(err or "no answer"):gsub('^stream response "[^"]*" failed: ', ""))
+  end
+  local r, err = bcall("format", { session_id = session_id, block_id = block_id, format = format or "vt", max_bytes = 64 * 1024 })
+  if not r or not r.content then return nil, why(err) end
+  if not r.id then return r.content end
+  local from = math.max(0, (r.total or 0) - M.SCREEN_BYTES)
+  local tail
+  tail, err = bcall("blob_read", { session_id = session_id, block_id = block_id, id = r.id, offset = from, max_bytes = 960 * 1024 })
+  if not tail or not tail.data then return nil, why(err) end
+  if not tail.eof then return nil, "Rex gave only part of the screen" end
+  if from == 0 then return tail.data end
+  -- The cut may be inside a character or an escape sequence: neither spans lines.
+  return (tail.data:gsub("^[^\n]*\n", "", 1))
+end
+
 -- ---- drafts ----------------------------------------------------------------
 -- What you are typing into an agent's prompt, so a send can wait for it.
 
@@ -289,33 +322,42 @@ function M.prompt_box_text(vt)
   return table.concat(out)
 end
 
--- What is typed into the agent's prompt ("" when nothing). pi says so itself
--- (rex.ts keeps a flag file while its editor has text); Claude Code's prompt
--- box is read off the screen. Other agents: always "".
+-- What is typed into the agent's prompt ("" when nothing; nil and why when that
+-- can't be told). pi says so itself (rex.ts keeps a flag file while its editor
+-- has text); Claude Code's prompt box is read off the screen. Other agents:
+-- always "".
 function M.draft(session_id, block_id, agent)
-  agent = agent or M.detect_agent(session_id, block_id)
+  if not agent then
+    local p, err = bcall("process", { session_id = session_id, block_id = block_id })
+    if not p then return nil, tostring(err) end
+    agent = M.detect_agent(session_id, block_id, p.foreground)
+  end
   if agent == "pi" then
     return M.read_file(M.DRAFT_DIR .. "/" .. M.uuid(block_id)) and "(typing in pi)" or ""
   elseif agent == "claude" then
-    local r = bcall("format", {
-      session_id = session_id, block_id = block_id, format = "vt",
-      area = { from = { tag = "active", x = 0, y = 0 } },
-    })
-    return r and r.content and M.prompt_box_text(r.content) or ""
+    local vt, err = M.screen(session_id, block_id)
+    if not vt then return nil, err end
+    return M.prompt_box_text(vt)
   end
   return ""
 end
 
 -- Paste `text` into the agent's prompt and submit it, once its prompt holds
--- no draft (waiting up to `wait` seconds, default 600). SCRIPTS ONLY: it
--- sleeps. Returns true, or nil and why.
+-- no draft (waiting up to `wait` seconds, default 600). A prompt that can't be
+-- read is waited for the same: someone may be typing there. SCRIPTS ONLY: it
+-- sleeps. Returns true, or nil and why (the board looks for "still has a draft").
 function M.send(session_id, block_id, text, wait)
   if not text or text == "" then return nil, "Nothing to send" end
   local agent = M.detect_agent(session_id, block_id)
   local limit = tonumber(wait) or 600
   local waited = 0
-  while M.draft(session_id, block_id, agent) ~= "" do
-    if waited >= limit then return nil, "The agent's prompt still has a draft after " .. limit .. "s" end
+  while true do
+    local draft, err = M.draft(session_id, block_id, agent)
+    if draft == "" then break end
+    if waited >= limit then
+      if not draft then return nil, "Could not read the agent's pane for its prompt, so nothing was sent (tried for " .. limit .. "s): " .. err end
+      return nil, "The agent's prompt still has a draft after " .. limit .. "s"
+    end
     rex.sleep(0.5)
     waited = waited + 0.5
   end
@@ -449,9 +491,10 @@ function M.last_answer(session_id, block_id, patience)
     end
   end
   -- Fallback: the bottom of the screen.
-  local f = bcall("format", { session_id = session_id, block_id = block_id, format = "text", trim = true })
+  local shown, err = M.screen(session_id, block_id, "text")
+  if not shown then return "(its screen could not be read: " .. err .. ")", "screen" end
   local lines = {}
-  for l in (((f and f.content) or "") .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = l end
+  for l in (shown .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = (l:gsub("[ \r]+$", "")) end
   while #lines > 0 and lines[#lines]:match("^%s*$") do lines[#lines] = nil end
   return table.concat(lines, "\n", math.max(1, #lines - 40)), "screen"
 end

@@ -131,6 +131,7 @@ local function world(now)
   end
   function ops.deliver(run, msg)
     if w.draft then return "draft" end
+    if w.unreadable then return nil, "unreadable", w.unreadable end
     if w.act then store.append(run, { src = "daemon", type = "msg_typed", msg = msg }) end
     called("deliver", run, { msg = msg })
     return "typed"
@@ -383,6 +384,14 @@ do
   check("after 300 s it says why", { stuck.type, stuck.why }, { "msg_stuck", "draft" })
   w.now = w.now + 1 d:second() w.now = w.now + 1 d:second()
   check("once", select(2, w.types("r1"):gsub("msg_stuck", "")), 1)
+  -- A pane that can't be read is not a draft, and Rex's reason is kept.
+  w.draft, w.unreadable = false, "cannot read pane block:r1: too_large"
+  w.now = w.now + 1 d:second() w.now = w.now + 1 d:second()
+  for _, l in ipairs(w.journal("r1")) do if l.type == "msg_stuck" then stuck = l end end
+  check("unreadable: said as that", { stuck.why, stuck.text }, { "unreadable", "cannot read pane block:r1: too_large" })
+  check("unreadable: once", select(2, w.types("r1"):gsub("msg_stuck", "")), 2)
+  check("unreadable: in the log", table.concat(w.log, "\n"):find("unreadable: cannot read pane block:r1: too_large", 1, true) ~= nil, true)
+  w.unreadable = nil
   -- The box clears in the same second as a permission prompt only Rex knows of.
   w.draft = false
   w.status["block:r1"] = { state = "blocked", kind = "permission", msg = "Bash" }

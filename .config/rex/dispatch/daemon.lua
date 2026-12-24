@@ -189,8 +189,11 @@ function D:look(r)
   if not s.block or not (s.state == "starting" or (s.state == "waiting" and r.screen)) then return end
   local adapter = self.ops.adapter(s.harness)
   if not adapter or not adapter.screen_wait then return end
-  local vt = self.rexapi.screen(s.block)
-  if not vt then return end
+  local vt, unread = self.rexapi.screen(s.block)
+  if not vt then
+    if unread then self:log(string.format("%s: cannot read pane %s: %s", r.run, s.block, unread)) end
+    return
+  end
   local kind, text = adapter.screen_wait(vt)
   if kind and s.state == "starting" then
     self:append(r, "screen", { type = "waiting", kind = kind, text = self.reduce.preview(text or "", 200), via = "screen" })
@@ -214,12 +217,13 @@ end
 function OPS.deliver(self, r, op)
   local how, code, message = self.ops.deliver(r.run, op.msg)
   if how == "typed" then return true end
-  -- A draft in the box, or a box that could not be read or written: either way it
-  -- was not typed. Look again next second, and say so once it has been too long.
+  -- A draft in the box, a box nobody could read, or a hand-over that failed: it was
+  -- not typed. Look again next second, and say which once it has been too long.
+  local why = (how == "draft" and "draft") or (code == "unreadable" and "unreadable") or "failed"
   self:catch_up(r)
   for _, m in ipairs(r.snap.messages or {}) do
-    if m.msg == op.msg and m.status == "queued" and m.stuck ~= "draft" and self.clock() >= op.stuck_after then
-      self:append(r, "daemon", { type = "msg_stuck", msg = op.msg, why = "draft" })
+    if m.msg == op.msg and m.status == "queued" and m.stuck ~= why and self.clock() >= op.stuck_after then
+      self:append(r, "daemon", { type = "msg_stuck", msg = op.msg, why = why, text = why ~= "draft" and tostring(message or code) or nil })
     end
   end
   if how ~= "draft" then self:log(string.format("%s: deliver %s: %s: %s", r.run, op.msg, tostring(code), tostring(message))) end

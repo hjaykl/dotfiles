@@ -226,10 +226,12 @@ function M.line(block, text) return write(block, "\21" .. text .. "\r") end
 
 -- ---- what a pane shows and runs --------------------------------------------
 
--- The pane's live screen (no scrollback), as VT text.
+-- The end of what the pane shows (its screen, some scrollback), as VT text; nil
+-- and why when it can't be read.
 function M.screen(block)
-  local r = term(block, "format", { format = "vt", area = { from = { tag = "active", x = 0, y = 0 } } })
-  return r and r.content or nil
+  local sid = M.session_of(block)
+  if not sid then return nil, "no such pane: " .. tostring(block) end
+  return lib.screen(sid, block)
 end
 
 -- The pane's status record (the most urgent, if it holds several), or nil.

@@ -10,8 +10,8 @@
 #   rex-agent wait BLOCK [SECS] wait until BLOCK's agent has answered (after
 #                               the last message sent to it), print the answer
 #
-# send waits while the agent's prompt holds a draft (up to $HUNK_DRAFT_WAIT
-# seconds, default 600), so notes are not mixed into what you are typing.
+# send waits while the agent's prompt holds a draft or can't be read (up to
+# $HUNK_DRAFT_WAIT seconds, default 600), so notes are not mixed into what you are typing.
 # Claude Code's prompt box is read off the screen; pi reports its own
 # (~/.pi/agent/extensions/rex.ts). Other agents get the notes at once.
 #

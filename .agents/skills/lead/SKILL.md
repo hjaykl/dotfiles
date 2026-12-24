@@ -25,7 +25,7 @@ The tools are Rex actions in `~/.config/rex/agents/`. They work the same for bot
 | **wait** | Collect an agent's answer in the background. **Claude Code:** run `rex-agent wait <block_id>` as a background shell command (`run_in_background`). **pi:** call the `agent_wait` tool with `block`. |
 | `agent_status` | Every agent with branch, PR, CI, review, commits behind base, dirty files; most urgent first. `format=table`, `all=true` (every session), `fresh=true` (skip the ~90 s PR cache). |
 | `agent_ls` | Agent panes: tab, agent, folder, branch, status, and whether a Rex restart resumes it (`resume.trusted`, else `resume.reason`). |
-| `agent_draft` | What is typed in an agent's prompt right now. Non-empty means Jacob is typing there. |
+| `agent_draft` | What is typed in an agent's prompt right now. Non-empty means Jacob is typing there. Fails when the pane can't be read. |
 | `agent_name_tabs` | Rename tabs to `#<PR> <branch> (<agent>)`. `dry_run=true` lists. |
 | `agent_rebase` | Fetch, then ask agents behind the base, or built on `base=<merged branch>`, to rebase. `dry_run=true` lists. |
 

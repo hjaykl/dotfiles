@@ -126,8 +126,7 @@ deliver() { # deliver <msg> <text>
 of_screen() { # of_screen <function>: what the adapter makes of the pane's screen
   cat >"$TMP/screen.lua" <<LUA
 local lib = dofile("$WT/.config/rex/agents/lib.lua")
-local r = rex.block.call(lib.TERMINAL, "format", { session_id = lib.session_of("$BLOCK"), block_id = "$BLOCK", format = "vt", area = { from = { tag = "active", x = 0, y = 0 } } })
-return (tostring(dofile("$ADAPTER").$1(r.content)))
+return (tostring(dofile("$ADAPTER").$1(assert(lib.screen(lib.session_of("$BLOCK"), "$BLOCK")))))
 LUA
   trex do "$TMP/screen.lua"; }
 hash_of() { printf '%s' "$1" | shasum -a 256 | cut -c1-16; }

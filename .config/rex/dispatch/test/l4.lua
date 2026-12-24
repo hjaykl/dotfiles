@@ -86,6 +86,9 @@ local function line(run, kind)
   for _, l in ipairs(store.lines(run)) do if l.type == kind then return l end end
   return {}
 end
+local function type_into(block, text)
+  rex.block.call("com.superlogical.terminal", "write", { session_id = rexapi.session_of(block), block_id = block, data = text })
+end
 local function active_tab()
   local v = rex.call("session.view", { session_id = MINE })
   for _, w in ipairs(v.windows) do
@@ -538,6 +541,84 @@ if wanted("run") then -- messages, reporting, ending, adopting
   check("open: moves the view", { act("dispatch_open", { run = ad.run }), (active_tab()) }, { { focused = true }, by_hand.window })
   refused("open: no_such_run", "dispatch_open", { run = "nope" }, "no_such_run")
   rexapi.focus(home_pane)
+
+  -- ---- a pane with a long history --------------------------------------------------------------------------
+  section("a pane with a long history")
+
+  -- Well over 1 MiB of styled scrollback, then the harness: more than Rex gives in one reply.
+  local lib = dofile(HERE .. "/../../agents/lib.lua")
+  local FILL = [[perl -e 'print "\e[38;2;",$_%255,";100;50mrow $_ \e[1m\xc3\xa9\xe2\x94\x80\e[0m \e[48;5;",$_%200,"mstyled \xe6\x97\xa5 ",("\e[3",$_%8,"mab")x20,"\e[0m\n" for 1..15000'; ]]
+  local long = rexapi.open{ session = MINE, cwd = WORK, label = "long", input = FILL .. HERE .. "/stand-ins/adapters/fake-harness" }
+  wait_for("the one with a long history", function()
+    return (rexapi.foreground(long.block) or {}).argv0 == "fake-harness" and (rexapi.screen(long.block) or ""):find("0 received", 1, true)
+  end, 30)
+  local function whole(block)
+    return rex.block.call(lib.TERMINAL, "format", { session_id = MINE, block_id = block, format = "vt" })
+  end
+  local all, too_large = whole(long.block)
+  check("long: Rex won't give it whole", { all == nil, tostring(too_large):find("too_large", 1, true) ~= nil }, { true, true })
+  local size = rex.block.call(lib.TERMINAL, "format", { session_id = MINE, block_id = long.block, format = "vt", max_bytes = 1 }).total
+  check("long: well over 1 MiB", size > 1.5 * 1024 * 1024, true)
+
+  -- Wherever the cut falls, what is read starts at a line and holds no broken character.
+  local bytes, broken = lib.SCREEN_BYTES, {}
+  for more = 0, 260 do -- more than a line
+    lib.SCREEN_BYTES = 20000 + more
+    local vt, why = lib.screen(MINE, long.block)
+    if not vt or vt:find("\239\191\189", 1, true) or not lib.visible_text(vt):match("^row %d+ é─ styled 日 [ab]+\r?\n") then
+      broken[#broken + 1] = more .. ": " .. tostring(why or vt:sub(1, 60))
+    end
+  end
+  lib.SCREEN_BYTES = bytes
+  check("long: a cut anywhere does no harm", broken[1], nil)
+
+  local lad = act("dispatch_adopt", { block = long.block, owner = "lead:x", label = "long" })
+  keep(lad)
+  local lm = act("dispatch_send", { run = lad.run, text = "to the one with a long history" }).msg
+  type_into(long.block, "half a thought")
+  rex.sleep(0.5)
+  check("long: a draft is seen", { lib.draft(MINE, long.block, "claude"), (ops.deliver(lad.run, lm)) }, { "halfathought", "draft" })
+  type_into(long.block, string.rep("\127", 14))
+  rex.sleep(0.5)
+  check("long: an empty box", lib.draft(MINE, long.block, "claude"), "")
+
+  -- A box taller than the screen: its top rule is in the scrollback, the draft is still one.
+  local tall = {}
+  for i = 1, 120 do tall[i] = "line " .. i end
+  type_into(long.block, "\27[200~" .. table.concat(tall, "\n") .. "\27[201~")
+  rex.sleep(0.5)
+  local seen = lib.draft(MINE, long.block, "claude") or ""
+  check("long: a box taller than the screen", { #seen > 0, seen:sub(-7) }, { true, "line120" })
+  type_into(long.block, string.rep("\127", #table.concat(tall, "\n")))
+  rex.sleep(0.5)
+
+  -- A pane Rex won't give: the call as it was, which really fails here.
+  local call = rex.block.call
+  rex.block.call = function(interface, method, args)
+    if method == "format" then args.max_bytes = nil end
+    return call(interface, method, args)
+  end
+  local vt, unread = lib.screen(MINE, long.block)
+  local draft, undrafted = lib.draft(MINE, long.block, "claude")
+  local how, why, message = ops.deliver(lad.run, lm)
+  local detect = lib.detect_agent
+  lib.detect_agent = function() return "claude" end
+  local sent, unsent = lib.send(MINE, long.block, "blind", 1)
+  rex.block.call = call
+  check("unreadable: no screen, and Rex's reason", { vt == nil, unread }, { true, "control response exceeds 1048576 bytes (status=413 code=too_large)" })
+  check("unreadable: not an empty box", { draft == nil, undrafted }, { true, unread })
+  check("unreadable: not delivered, and not a draft", { how == nil, why, message }, { true, "unreadable", "cannot read pane " .. long.block .. ": " .. unread })
+  check("unreadable: agent_send says so", { sent == nil, unsent },
+    { true, "Could not read the agent's pane for its prompt, so nothing was sent (tried for 1s): " .. unread })
+  check("unreadable: nothing was typed", lib.draft(MINE, long.block, "claude"), "")
+
+  check("long: delivered", ops.deliver(lad.run, lm), "typed")
+  wait_for("the message in the long one", function() return (rexapi.screen(long.block) or ""):find("1 received", 1, true) end)
+  check("long: agent_send delivers", lib.send(MINE, long.block, "and another", 5), true)
+  wait_for("the second in the long one", function() return (rexapi.screen(long.block) or ""):find("2 received", 1, true) end)
+  lib.detect_agent = detect
+  check("long: its last lines", { lib.last_answer(MINE, long.block) }, { (lib.last_answer(MINE, long.block)), "screen" })
+  check("long: with the box in them", (lib.last_answer(MINE, long.block)):find("2 received", 1, true) ~= nil, true)
 
   -- ---- the palette: with no app connected, nobody can be asked ---------------------------------------------
   section("the palette: with no app connected, nobody can be asked")

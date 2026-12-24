@@ -70,12 +70,14 @@ rex.action{
 rex.action{
   name = "agent_draft",
   title = "Agents: Draft",
-  description = "What is typed into an agent's prompt (\"\" when nothing).",
+  description = "What is typed into an agent's prompt (\"\" when nothing). Fails when the pane can't be read.",
   category = "Agents",
   args = { block = "string" },
   run = function(ctx, args)
     local block = args.block:find(":", 1, true) and args.block or ("block:" .. args.block)
-    return lib.draft(lib.session_of(block) or ctx.session_id, block)
+    local draft, why = lib.draft(lib.session_of(block) or ctx.session_id, block)
+    if not draft then error("could not read " .. block .. ": " .. why, 0) end
+    return draft
   end,
 }
 
@@ -296,7 +298,7 @@ end
 rex.action{
   name = "agent_send",
   title = "Agents: Send a Message",
-  description = "Paste a message (text= or file=) into an agent's prompt and submit it. Returns at once; delivery waits in the background while someone is typing in that prompt (up to wait= seconds, default 600). Sent from an agent, it ends with a line saying who it is from (reply=false leaves it off). Collect the answer with `rex-agent wait <block>` (in the background).",
+  description = "Paste a message (text= or file=) into an agent's prompt and submit it. Returns at once; delivery waits in the background while someone is typing in that prompt, or it can't be read (up to wait= seconds, default 600). Sent from an agent, it ends with a line saying who it is from (reply=false leaves it off). Collect the answer with `rex-agent wait <block>` (in the background).",
   category = "Agents",
   keywords = "relay message paste prompt",
   args = { block = "string", text = "string?", file = "string?", wait = "number?", reply = "boolean?" },
@@ -314,7 +316,8 @@ rex.action{
     if not agent then error("no coding agent in " .. block, 0) end
     if args.reply ~= false then text = text .. reply_line(ctx) end
     send_later(sid, block, text, args.wait)
-    return { queued = true, block_id = block, agent = agent, typing = lib.draft(sid, block, agent) ~= "",
+    local draft, why = lib.draft(sid, block, agent)
+    return { queued = true, block_id = block, agent = agent, typing = draft ~= nil and draft ~= "", unreadable = why,
       wait = "rex-agent wait " .. block }
   end,
 }
