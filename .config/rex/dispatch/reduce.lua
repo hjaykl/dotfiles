@@ -293,7 +293,10 @@ function on.turn_ended(s, l, t)
   -- When Rex's "done" arrived first it already counted this turn.
   if _.credit ~= "rex" then s.turns = s.turns + 1 end
   _.credit = "hook"
-  _.pending, _.hold, _.background, _.idle_at = math.max(0, _.pending - 1), false, l.background or 0, t
+  -- What the harness says it still holds, when it says: a message taken into the turn has none to come.
+  -- Else one turn for each message.
+  _.pending = l.queued or math.max(0, _.pending - 1)
+  _.hold, _.background, _.idle_at = false, l.background or 0, t
   if l.answer then s.answer = { file = l.answer, bytes = l.bytes, preview = l.preview or "", at = t } end
   forget_error(s)
   if terminal(s) then return end

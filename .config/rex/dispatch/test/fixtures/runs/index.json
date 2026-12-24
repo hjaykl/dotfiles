@@ -30,6 +30,8 @@
   "stale-verdict",
   "injected-prompt-before-rex",
   "injected-prompt",
+  "injected-prompt-shell-left",
+  "queued-messages-one-turn",
   "stopped-by-request",
   "stopped-stubborn",
   "timeout-stubborn-tab-kept",

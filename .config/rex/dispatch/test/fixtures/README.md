@@ -68,3 +68,38 @@ job is its prompt; `no-prompt` has none on purpose.
 | `every.json` | `every` and `at` → `cron`, or the problem's `code` |
 | `last-due.json`, `next-due.json` | `lastDue` and `nextDue` answers, including both clock-change days of 2027 in London |
 | `tick-cases.json` | `decide(job, state, now, running)` → `expect` (job.md, "What it decides for one scheduled job") |
+
+## `sources/`: `webhooks.yaml` files and what the loader makes of them
+
+`<name>.yaml` and `<name>.expect.json`: `{ sources, problems }` exactly as `loadSources` gives it
+(events.md, "Sources"). `good.yaml` has one source of every kind; the rest have one mistake each.
+`no-file` has no `.yaml`: the file is missing.
+
+## `hooks/`: webhooks, from the bytes to the answer
+
+| File | Is |
+| --- | --- |
+| `payloads/*.json` | Bodies **made from each sender's documented fields, not recorded** (the Linear one is the example in its docs). Replace or add real ones when a real delivery has been recorded |
+| `verify.json` | `verify(source, secret, headers, body, now)` → `{ ok, why }`, for every kind, including GitHub's documented example |
+| `requests.json` | Whole requests: `{ seen, jobs_readable, secrets_missing, now, request }` → `{ status, answer, line, event, pending }`. `sources`, `secrets` and `jobs` at the top are the world. A request with `body_repeat: n` has a body of `n` bytes of `x` |
+
+## `events/`
+
+| File | Is |
+| --- | --- |
+| `ids.json` | `deliveryId(source, sender_id, body)` |
+| `match.json` | `triggerMatches(trigger, event)` |
+| `settle.json` | `settle(input)` → `{ redo, starts, drops, wait }` |
+| `footer.json` | `eventStart(input)` → `{ args, prompt }`: the arguments of `dispatch_start` and the prompt file, to the character. `input.on_path` lists the commands found on the PATH |
+| `guard.json` | A request every text of which carries `canary`, and what a run is given for it. The canary may be in the event file and the log's `sender_id`, and nowhere in `expect.args` or `expect.prompt` |
+
+## `poll/cases.json`
+
+`pollTake(input)` → `{ state, events, seen, bad, primed }` (events.md, "Poll sources").
+
+## `web/`
+
+| File | Is |
+| --- | --- |
+| `checks.json` | `check(world, request)` → who is asking, or the status and code of the refusal (web.md, "The checks"); `page_token` is one worked page token; `headers` is what every answer carries |
+| `live.json` | `liveEvents(day, bytes, from)` → the events and where to read from next, with the bytes sent (`frames`); `resume`: where a `Last-Event-ID` starts |

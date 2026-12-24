@@ -53,7 +53,9 @@ end
 if not r then error(why, 0) end
 local out = {}
 if env("WITH_ENV") == "1" then for k, v in pairs(r.env) do out[#out + 1] = k .. "=" .. quote(v) end end
-for _, a in ipairs(r.argv) do
+for i, a in ipairs(r.argv) do
+  -- Without his own settings: the hooks are installed there too, and would write every line twice.
+  if i == 2 then out[#out + 1] = "--setting-sources project,local" end
   out[#out + 1] = a == "{prompt}" and '"\$(cat ' .. quote(env("MSG") or (dir .. "/prompt.md")) .. ')"' or quote(a)
 end
 io.stdout:write(table.concat(out, " "), "\n")
@@ -161,6 +163,23 @@ mid_turn() {
   ok "exit mid-turn" "has $r '.[-1].type == \"harness_exited\"'"
 }
 
+# A message sent while it works, and a shell that goes on after the turn: taken into the
+# turn at the next tool call, it has no turn to come; sent while it only writes, it has one.
+queued() {
+  local r=1219-0011-aaaa
+  start $r "$S/work/qi" '{"kind":"session","access":"write"}' 'Start the shell command "sleep 120" with the Bash tool with run_in_background true. Then run the shell command "sleep 8" in the foreground, not in the background. Then reply DONE.'
+  await $r '"prompt"'; sleep 6
+  paste $r 'Also say the word TABS in your reply.'
+  await $r turn_ended 1 60
+  ok "queued: a message taken into the turn is not held" "has $r '(map(.type) | index(\"turn_ended\")) as \$i | (.[:\$i] | map(select(.type == \"prompt\")) | length == 2) and .[\$i].queued == 0 and .[\$i].background == 1'"
+  paste $r 'Without any tool, count from 1 to 40, one number per line, with a one-sentence fun fact after each number.'
+  await $r '"prompt"' 3; sleep 1.5
+  paste $r 'Reply with exactly: ONE'; sleep 0.5; paste $r 'Reply with exactly: TWO'
+  await $r turn_ended 3 90; sleep 0.5
+  ok "queued: two sent while it writes are held, and get one turn" "has $r 'map(select(.type == \"turn_ended\") | .queued) == [0, 2, 0]'"
+  leave $r; await $r harness_exited 1 10
+}
+
 permission() {
   local r=1219-0005-aaaa asked
   start $r "$S/work/pm" '{"kind":"session","access":"write"}' 'Run exactly this shell command: touch b.txt && sleep 9. Then reply DONE.' "s/'auto'/'default'/"
@@ -204,7 +223,7 @@ background() {
 
 # A tab: kept in a message given as an argument, four spaces in a pasted one,
 # whatever the column. ops.lua's send() counts on it. Each message is waited for
-# by its hash: with the hooks installed for good too, every line comes twice.
+# by its hash.
 tabs() {
   local r=1219-0009-aaaa tab=$'\t' first long d line
   first=$'Reply with exactly: HI\n\nall:\n\tcc -o\tx x.c'
@@ -237,13 +256,13 @@ bang() {
   leave $r
 }
 
-for check in read_only write_level push_level mid_turn permission question no_model background tabs bang; do
+for check in read_only write_level push_level mid_turn queued permission question no_model background tabs bang; do
   $check >"$S/out/$check" 2>&1 &
   jobs_started="${jobs_started:-} $!"
   sleep 0.5
 done
 # shellcheck disable=SC2086  # a list of pids
 wait $jobs_started
-cat "$S"/out/{read_only,write_level,push_level,mid_turn,permission,question,no_model,background,tabs,bang}
+cat "$S"/out/{read_only,write_level,push_level,mid_turn,queued,permission,question,no_model,background,tabs,bang}
 echo "kept in $S"
 ! grep -hq '^FAIL' "$S"/out/[a-z]*

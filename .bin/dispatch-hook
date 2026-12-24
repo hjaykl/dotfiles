@@ -111,6 +111,16 @@ SessionStart:*)
   ;;
 Stop:*)
   printf '%s' "$json" | jq -j '.last_assistant_message // ""' >"$tmp" && mv -f "$tmp" "$dir/answer.md"
+  # The messages it accepted and still holds, by its transcript: each has a turn to
+  # come. One taken into the turn that ended has left the queue, and has none. No
+  # such entry, or no transcript: nothing is said, and the reducer goes by Rex.
+  transcript=$(printf '%s' "$json" | jq -r '.transcript_path // ""')
+  queued=$(LC_ALL=C grep -aF '"type":"queue-operation"' "$transcript" | LC_ALL=C awk '
+    index($0, "\"operation\":\"enqueue\"") { n++; next }
+    index($0, "\"operation\":\"popAll\"") { n = 0; next }
+    n > 0 { n-- }
+    END { if (NR) print n + 0 }')
+  [ -z "$queued" ] || line="{\"queued\":$queued,${line#?}"
   ;;
 UserPromptSubmit:*'"type":"prompt"'*)
   # files.md: CRLF and CR to LF, then blanks off both ends, then SHA-256.

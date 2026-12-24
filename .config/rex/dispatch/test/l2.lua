@@ -130,6 +130,26 @@ for i, v in ipairs(vectors) do
   check("text vector " .. i, { line.hash, line.bytes, line.preview }, { v.hash, v.bytes, v.preview })
 end
 
+-- `queued`: the messages Claude Code still holds when a turn ends, by its transcript.
+do
+  local function op(what, content) return rex.json.encode{ type = "queue-operation", operation = what, content = content } end
+  local function queued(...)
+    local root, dir = state_with_run()
+    local transcript = root .. "/it's a transcript.jsonl"
+    if ... then write(transcript, table.concat({ ... }, "\n") .. "\n") end
+    hook(root, { run = RUN }, { hook_event_name = "Stop", session_id = "s", last_assistant_message = "Done.", transcript_path = transcript })
+    local line = lines(dir)[1] or {}
+    check("queued: the rest of the line is there", { line.type, line.preview }, { "turn_ended", "Done." })
+    return line.queued
+  end
+  check("queued: taken into the turn", queued(op("enqueue", "a"), op("remove", "a")), 0)
+  check("queued: two held, one taken in", queued(op("enqueue", "a"), op("enqueue", "b"), op("remove", "a"), op("enqueue", "c")), 2)
+  check("queued: had a turn of its own", queued(op("enqueue", "a"), op("dequeue")), 0)
+  check("queued: an entry quoted in a message is not one", queued(op("enqueue", op("enqueue", "x") .. op("remove", "x"))), 1)
+  check("queued: no entry says nothing", queued(rex.json.encode{ type = "user", text = op("enqueue", "x") }), nil)
+  check("queued: no transcript says nothing", queued(), nil)
+end
+
 -- What Claude Code 2.1.357 makes of a long paste, and of its tag in a text: a
 -- message is still known by its hash. Through the reducer, as the daemon does it.
 do

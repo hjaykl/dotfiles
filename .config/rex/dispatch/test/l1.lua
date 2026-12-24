@@ -32,7 +32,7 @@ local function again(snap) return TEST.decode(store.encode(snap, reduce.FIELDS))
 -- ---- 1 to 4: the runs ------------------------------------------------------
 
 local names = TEST.json(RUNS .. "index.json")
-check("all the run fixtures are here", #names, 43)
+check("all the run fixtures are here", #names, 45)
 
 for _, name in ipairs(names) do
   local dir = RUNS .. name .. "/"
