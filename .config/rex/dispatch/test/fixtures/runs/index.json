@@ -42,6 +42,7 @@
   "msg-resume-after-exit",
   "adopted-pane",
   "task-background-work",
+  "task-background-next-turn",
   "trust-prompt-on-screen",
   "notices-are-skipped"
 ]

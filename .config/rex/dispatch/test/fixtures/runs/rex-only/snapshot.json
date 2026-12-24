@@ -36,6 +36,7 @@
   "started": "2026-12-18T23:04:36.400Z",
   "ended": "2026-12-18T23:04:41.000Z",
   "turns": 1,
+  "background": 0,
   "answer": null,
   "queue": {
     "waiting": 0,

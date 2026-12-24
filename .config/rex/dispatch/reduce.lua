@@ -113,7 +113,7 @@ local function fresh(l)
     state = "queued", since = l.t, reason = nil, waiting = nil, error = nil,
     alive = nil, tab = "none", tab_ours = false, attended = false,
     block = nil, session = nil, window = nil, conversation = nil, transcript = nil,
-    created = l.t, started = nil, ended = nil, turns = 0,
+    created = l.t, started = nil, ended = nil, turns = 0, background = 0,
     answer = nil, queue = { waiting = 0, typed = 0, stuck = nil }, messages = {},
     report = nil, undeclared = false, cost = nil,
     upto = 0, lines = 0,
@@ -130,6 +130,7 @@ local function go(s, to, t, reason)
   if s.state == to and s.reason == reason then return end
   s.state, s.since, s.reason = to, t, reason
   s.ended = M.TERMINAL[to] and t or nil
+  if to == "working" or to == "starting" then s.background = 0 end -- what the last turn left is not this one's
 end
 
 -- The first message, oldest first, that `want` says yes to.
@@ -297,10 +298,11 @@ function on.turn_ended(s, l, t)
   -- Else one turn for each message.
   _.pending = l.queued or math.max(0, _.pending - 1)
   _.hold, _.background, _.idle_at = false, l.background or 0, t
+  s.background = _.background
   if l.answer then s.answer = { file = l.answer, bytes = l.bytes, preview = l.preview or "", at = t } end
   forget_error(s)
   if terminal(s) then return end
-  if _.pending > 0 and _.rex == "working" then go(s, "working", t) -- another accepted message has its turn to come
+  if _.pending > 0 and _.rex == "working" then s.background = 0; go(s, "working", t) -- another accepted message has its turn to come
   else idle(s, t) end
 end
 

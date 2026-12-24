@@ -36,6 +36,7 @@
   "started": "2026-12-18T23:08:38.400Z",
   "ended": null,
   "turns": 3,
+  "background": 0,
   "answer": {
     "file": "answer.md",
     "bytes": 9,

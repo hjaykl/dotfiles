@@ -32,7 +32,7 @@ local function again(snap) return TEST.decode(store.encode(snap, reduce.FIELDS))
 -- ---- 1 to 4: the runs ------------------------------------------------------
 
 local names = TEST.json(RUNS .. "index.json")
-check("all the run fixtures are here", #names, 45)
+check("all the run fixtures are here", #names, 46)
 
 for _, name in ipairs(names) do
   local dir = RUNS .. name .. "/"
@@ -83,6 +83,37 @@ for _, name in ipairs(names) do
 end
 
 check("nothing counts before created", reduce.fold(nil, { type = "prompt", t = "2026-12-18T09:00:00Z" }), nil)
+
+-- What a turn left running: `background`, the turn's count until the next one starts.
+do
+  local function after(snap, ...)
+    for _, l in ipairs{ ... } do l.t = "2026-12-24T09:00:00Z"; snap = reduce.fold(snap, l) end
+    return snap
+  end
+  local function session(harness)
+    return after(nil, { type = "created", run = "1224-0900-bgr3", kind = "session", harness = harness, cwd = "/", access = "write", keep_tab = "always" },
+      { type = "started", block = "block:x", prompt_hash = "0" }, { type = "prompt", hash = "0" })
+  end
+  local function left(n) return { type = "turn_ended", background = n } end
+  check("background: none before a turn has ended", session("claude").background, 0)
+  local s = after(session("claude"), left(1))
+  check("background: a turn ended with 1 running", { s.state, s.background }, { "idle", 1 })
+  s = after(s, { type = "prompt", hash = "1" })
+  check("background: the next turn", { s.state, s.background }, { "working", 0 })
+  check("background: a resume", after(session("claude"), left(1), { type = "resumed", block = "block:y" }).background, 0)
+  s = after(session("claude"), { type = "status", state = "working" }, { type = "prompt", hash = "1" }, left(1))
+  check("background: straight on to an accepted message", { s.state, s.background }, { "working", 0 })
+  check("background: pi", after(session("pi"), left(0)).background, 0)
+
+  -- Saved before there was one: none until its next turn, and it is read as ever.
+  local old = after(session("claude"), left(1))
+  old.background = nil
+  old = again(old)
+  check("background: an old snapshot has none", { old.background, old.state }, { [2] = "idle" })
+  check("background: an old snapshot's result", reduce.result(old).turns, 1)
+  check("background: an old snapshot is judged as before", reduce.due(old, reduce.epoch("2026-12-24T10:00:00Z")).lines, {})
+  check("background: an old snapshot's next turn", after(old, { type = "prompt", hash = "1" }, left(2)).background, 2)
+end
 
 -- ---- 5: Rex's records ------------------------------------------------------
 
