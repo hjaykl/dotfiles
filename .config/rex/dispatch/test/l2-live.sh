@@ -110,6 +110,7 @@ read_only() {
   ok "read-only: nothing prompted" "! has $r 'any(.type == \"waiting\")'"
   leave $r; await $r harness_exited 1 10
   ok "exit at idle" "has $r '.[-1].type == \"harness_exited\"'"
+  sleep 1 # until the shell is back
   # As Rex's resume record starts it after a restart: no DISPATCH_RUN.
   local d line; d=$(dir $r); printf 'Reply with exactly: RESUMED' >"$d/message.md"
   line=$(WHAT=resume DIR=$d CONV=$(cat "$d/conversation") MSG=$d/message.md rx do "$S/adapter.lua")
@@ -177,7 +178,14 @@ queued() {
   paste $r 'Reply with exactly: ONE'; sleep 0.5; paste $r 'Reply with exactly: TWO'
   await $r turn_ended 3 90; sleep 0.5
   ok "queued: two sent while it writes are held, and get one turn" "has $r 'map(select(.type == \"turn_ended\") | .queued) == [0, 2, 0]'"
-  leave $r; await $r harness_exited 1 10
+  # It exits with the shell running, which leaves an entry in the queue for good.
+  leave $r; await $r harness_exited 1 10; sleep 1
+  local d line; d=$(dir $r); printf 'Reply with exactly: RESUMED' >"$d/message.md"
+  line=$(WHAT=resume DIR=$d CONV=$(cat "$d/conversation") MSG=$d/message.md rx do "$S/adapter.lua")
+  rx send -b "$(block $r)" "$line$CR"
+  await $r turn_ended 4
+  ok "queued: what the exit left in the queue is not counted after a resume" "has $r 'map(select(.type == \"turn_ended\")) | length == 4 and (.[3].queued // 0) == 0'"
+  leave $r; await $r harness_exited 2 10
 }
 
 permission() {

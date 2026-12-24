@@ -148,6 +148,26 @@ do
   check("queued: an entry quoted in a message is not one", queued(op("enqueue", op("enqueue", "x") .. op("remove", "x"))), 1)
   check("queued: no entry says nothing", queued(rex.json.encode{ type = "user", text = op("enqueue", "x") }), nil)
   check("queued: no transcript says nothing", queued(), nil)
+
+  -- An exit with something in the background leaves entries that nothing takes off,
+  -- and a resume goes on in the same file. What a compaction finds is still held.
+  local function after(source, ...)
+    local root, dir = state_with_run()
+    local transcript = root .. "/transcript.jsonl"
+    local before = op("enqueue", "<task-notification>") .. "\n" .. op("enqueue", "é 🙂") .. "\n"
+    local function start(how) hook(root, { run = RUN }, { hook_event_name = "SessionStart", session_id = "s", source = how, transcript_path = transcript }) end
+    start("startup") -- the file isn't there yet
+    write(transcript, before)
+    start(source)
+    write(transcript, before .. table.concat({ ... }, "\n") .. "\n")
+    hook(root, { run = RUN }, { hook_event_name = "Stop", session_id = "s", last_assistant_message = "Done.", transcript_path = transcript })
+    local all = lines(dir)
+    return all[#all].queued
+  end
+  check("queued: left by an exit, none since", after("resume"), nil)
+  check("queued: left by an exit, one taken in since", after("resume", op("enqueue", "a"), op("remove", "a")), 0)
+  check("queued: left by an exit, one held since", after("resume", op("enqueue", "a")), 1)
+  check("queued: held over a compaction", after("compact", op("remove", "a")), 1)
 end
 
 -- What Claude Code 2.1.357 makes of a long paste, and of its tag in a text: a
