@@ -209,6 +209,12 @@ end
 
 -- ---- the screen ------------------------------------------------------------
 
+-- Rex's reason for a failed call, without the call's number: the same failure
+-- reads the same each time.
+local function reason(err)
+  return (tostring(err or "no answer"):gsub('^stream response "[^"]*" failed: ', ""))
+end
+
 -- How much of a pane is read, from its end. As JSON a byte is at most six, so
 -- this always fits in one blob_read (960 KiB).
 M.SCREEN_BYTES = 160 * 1024
@@ -223,17 +229,13 @@ M.SCREEN_BYTES = 160 * 1024
 -- and its top rule scrolls away. With max_bytes Rex keeps the rest to be read
 -- from any offset (only the last few such results, so asking often costs it nothing).
 function M.screen(session_id, block_id, format)
-  local function why(err)
-    -- Without the call's number, the same failure reads the same each time.
-    return (tostring(err or "no answer"):gsub('^stream response "[^"]*" failed: ', ""))
-  end
   local r, err = bcall("format", { session_id = session_id, block_id = block_id, format = format or "vt", max_bytes = 64 * 1024 })
-  if not r or not r.content then return nil, why(err) end
+  if not r or not r.content then return nil, reason(err) end
   if not r.id then return r.content end
   local from = math.max(0, (r.total or 0) - M.SCREEN_BYTES)
   local tail
   tail, err = bcall("blob_read", { session_id = session_id, block_id = block_id, id = r.id, offset = from, max_bytes = 960 * 1024 })
-  if not tail or not tail.data then return nil, why(err) end
+  if not tail or not tail.data then return nil, reason(err) end
   if not tail.eof then return nil, "Rex gave only part of the screen" end
   if from == 0 then return tail.data end
   -- The cut may be inside a character or an escape sequence: neither spans lines.
@@ -329,7 +331,7 @@ end
 function M.draft(session_id, block_id, agent)
   if not agent then
     local p, err = bcall("process", { session_id = session_id, block_id = block_id })
-    if not p then return nil, tostring(err) end
+    if not p then return nil, reason(err) end
     agent = M.detect_agent(session_id, block_id, p.foreground)
   end
   if agent == "pi" then
@@ -353,8 +355,9 @@ end
 
 -- Paste `text` into the agent's prompt and submit it, once its prompt holds
 -- no draft (waiting up to `wait` seconds, default 600). A prompt that can't be
--- read is waited for the same: someone may be typing there. SCRIPTS ONLY: it
--- sleeps. Returns true, or nil and why (the board looks for "still has a draft").
+-- read is waited for the same: someone may be typing there. A pane that has
+-- closed is not: that fails at once. SCRIPTS ONLY: it sleeps. Returns true, or
+-- nil and why (the board looks for "still has a draft").
 function M.send(session_id, block_id, text, wait)
   if not text or text == "" then return nil, "Nothing to send" end
   local agent = M.detect_agent(session_id, block_id)
@@ -363,6 +366,12 @@ function M.send(session_id, block_id, text, wait)
   while true do
     local draft, err = M.draft(session_id, block_id, agent)
     if draft == "" then break end
+    -- Asked of Rex, not read off err: pi's draft is a file, which can outlive its pane.
+    local _, gone = bcall("process", { session_id = session_id, block_id = block_id })
+    -- Its session goes with its last pane. (code=not_found alone can be a lost blob.)
+    if gone and (reason(gone):find("^block not found") or gone:find("code=session_not_found", 1, true)) then
+      return nil, "The agent's pane is gone, so nothing was sent: " .. reason(gone)
+    end
     if waited >= limit then
       if not draft then return nil, "Could not read the agent's pane for its prompt, so nothing was sent (tried for " .. limit .. "s): " .. err end
       return nil, "The agent's prompt still has a draft after " .. limit .. "s"

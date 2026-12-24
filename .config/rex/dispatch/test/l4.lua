@@ -628,6 +628,34 @@ if wanted("run") then -- messages, reporting, ending, adopting
   check("long: its last lines", { lib.last_answer(MINE, long.block) }, { (lib.last_answer(MINE, long.block)), "screen" })
   check("long: with the box in them", (lib.last_answer(MINE, long.block)):find("2 received", 1, true) ~= nil, true)
 
+  -- ---- a message to a pane that has closed -----------------------------------------------------------------
+  section("a message to a pane that has closed")
+
+  local shut = rexapi.open{ session = MINE, cwd = WORK, label = "shut" }
+  rexapi.close(shut.block)
+  wait_for("the pane to close", function() return not rexapi.exists(shut.block) end)
+  local not_found = "block not found: " .. shut.block .. " (status=404 code=not_found)"
+  local gone = { true, "The agent's pane is gone, so nothing was sent: " .. not_found, true }
+  local function send_shut(session)
+    local t0 = os.time()
+    local ok, err = lib.send(session or MINE, shut.block, "anyone there?", 30)
+    return { ok == nil, err, os.time() - t0 < 5 }
+  end
+  check("closed: agent_send fails at once", send_shut(), gone)
+  check("closed: a draft says so, without the call's number", { lib.draft(MINE, shut.block) == nil, (select(2, lib.draft(MINE, shut.block))) }, { true, not_found })
+  local no_session = send_shut("session:00000000-0000-7000-8000-000000000000")
+  check("closed: its session went with it", { no_session[1], no_session[2]:find("^The agent's pane is gone") ~= nil, no_session[3] }, { true, true, true })
+  -- Closed while the message waited: the agent was known by then.
+  lib.detect_agent = function() return "claude" end
+  check("closed: a Claude Code that was waited for", send_shut(), gone)
+  lib.detect_agent = function() return "pi" end
+  local flag = lib.DRAFT_DIR .. "/" .. lib.uuid(shut.block)
+  rex.exec({ "/bin/mkdir", "-p", lib.DRAFT_DIR })
+  lib.write_file(flag, "")
+  check("closed: a pi that left a draft", send_shut(), gone)
+  os.remove(flag)
+  lib.detect_agent = detect
+
   -- ---- the palette: with no app connected, nobody can be asked ---------------------------------------------
   section("the palette: with no app connected, nobody can be asked")
 
