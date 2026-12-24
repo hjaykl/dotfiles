@@ -136,9 +136,10 @@ do
   local function queued(...)
     local root, dir = state_with_run()
     local transcript = root .. "/it's a transcript.jsonl"
+    hook(root, { run = RUN }, { hook_event_name = "SessionStart", session_id = "s", source = "startup", transcript_path = transcript })
     if ... then write(transcript, table.concat({ ... }, "\n") .. "\n") end
     hook(root, { run = RUN }, { hook_event_name = "Stop", session_id = "s", last_assistant_message = "Done.", transcript_path = transcript })
-    local line = lines(dir)[1] or {}
+    local line = lines(dir)[2] or {}
     check("queued: the rest of the line is there", { line.type, line.preview }, { "turn_ended", "Done." })
     return line.queued
   end
@@ -168,6 +169,22 @@ do
   check("queued: left by an exit, one taken in since", after("resume", op("enqueue", "a"), op("remove", "a")), 0)
   check("queued: left by an exit, one held since", after("resume", op("enqueue", "a")), 1)
   check("queued: held over a compaction", after("compact", op("remove", "a")), 1)
+
+  -- An adopted run is up already, so no start was seen: its first Stop is the mark.
+  do
+    local root, dir = state_with_run()
+    local transcript, text = root .. "/transcript.jsonl", ""
+    local function stop(...)
+      text = text .. table.concat({ ... }, "\n") .. "\n"
+      write(transcript, text)
+      hook(root, { run = RUN }, { hook_event_name = "Stop", session_id = "s", last_assistant_message = "Done.", transcript_path = transcript })
+      local all = lines(dir)
+      return { #all, all[#all].type, all[#all].queued }
+    end
+    check("queued: no start seen, nothing said", stop(op("enqueue", "left"), op("enqueue", "held")), { 1, "turn_ended" })
+    check("queued: then what was held had its turn", stop(op("dequeue")), { 2, "turn_ended", 0 })
+    check("queued: then one held since", stop(op("enqueue", "a")), { 3, "turn_ended", 1 })
+  end
 end
 
 -- What Claude Code 2.1.357 makes of a long paste, and of its tag in a text: a

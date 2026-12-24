@@ -105,16 +105,21 @@ printf '%s' "$json" >"$tmp" && mv -f "$tmp" "$dir/hook/$seq-$event.json"
 
 [ -n "$line" ] || exit 0
 
+# How many queue entries the transcript has from before, for the count at Stop: a
+# Claude Code that exits leaves some that nothing takes off, and a resume goes on
+# in that file.
+mark_queue() {
+  before=$(LC_ALL=C grep -caF '"type":"queue-operation"' "$transcript")
+  printf '%s\n' "${before:-0}" >"$tmp" && mv -f "$tmp" "$dir/queue-before"
+}
+
 case $event:$line in
 SessionStart:*)
   printf '%s\n' "$conversation" >"$tmp" && mv -f "$tmp" "$dir/conversation"
-  # How many queue entries the transcript has from before, for the count at Stop:
-  # one that exits leaves some that nothing takes off, and a resume goes on in that file.
   # A compaction is no new start: it may come in a turn, with messages held.
   case $line in *'"source":"compact"'*) ;; *)
     transcript=$(printf '%s' "$json" | jq -r '.transcript_path // ""')
-    before=$(LC_ALL=C grep -caF '"type":"queue-operation"' "$transcript")
-    printf '%s\n' "${before:-0}" >"$tmp" && mv -f "$tmp" "$dir/queue-before"
+    mark_queue
     ;;
   esac
   ;;
@@ -122,16 +127,19 @@ Stop:*)
   printf '%s' "$json" | jq -j '.last_assistant_message // ""' >"$tmp" && mv -f "$tmp" "$dir/answer.md"
   # The messages it accepted and still holds, by its transcript: each has a turn to
   # come. One taken into the turn that ended has left the queue, and has none. No
-  # such entry, or no transcript: nothing is said, and the reducer goes by Rex.
+  # such entry, or no transcript: nothing is said, and the reducer goes by Rex. Nor
+  # when nobody saw it start (an adopted run): what is there now is from before.
   transcript=$(printf '%s' "$json" | jq -r '.transcript_path // ""')
-  before=0
-  [ ! -f "$dir/queue-before" ] || read -r before <"$dir/queue-before"
-  queued=$(LC_ALL=C grep -aF '"type":"queue-operation"' "$transcript" | LC_ALL=C awk -v before="$before" '
-    NR <= before { next }
-    index($0, "\"operation\":\"enqueue\"") { n++; next }
-    index($0, "\"operation\":\"popAll\"") { n = 0; next }
-    n > 0 { n-- }
-    END { if (NR > before + 0) print n + 0 }')
+  queued=
+  if [ -f "$dir/queue-before" ]; then
+    read -r before <"$dir/queue-before"
+    queued=$(LC_ALL=C grep -aF '"type":"queue-operation"' "$transcript" | LC_ALL=C awk -v before="$before" '
+      NR <= before { next }
+      index($0, "\"operation\":\"enqueue\"") { n++; next }
+      index($0, "\"operation\":\"popAll\"") { n = 0; next }
+      n > 0 { n-- }
+      END { if (NR > before + 0) print n + 0 }')
+  else mark_queue; fi
   [ -z "$queued" ] || line="{\"queued\":$queued,${line#?}"
   ;;
 UserPromptSubmit:*'"type":"prompt"'*)

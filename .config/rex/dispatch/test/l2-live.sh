@@ -92,6 +92,15 @@ await() { # run pattern [n] [seconds]
 }
 paste() { rx send -b "$(block "$1")" "$(printf '\033[200~%s\033[201~' "$2")"; sleep 0.3; rx send -b "$(block "$1")" "$CR"; }
 leave() { local _; for _ in 1 2 3 4; do rx send -b "$(block "$1")" "$CTRL_C"; sleep 0.4; done; } # the adapter's exit_keys
+# Its last hook comes before it has given the terminal back: ask until the shell answers.
+shell_back() {
+  local _
+  for _ in $(seq 40); do
+    rx send -b "$(block "$1")" "echo up\$((6 * 7))$CR"; sleep 0.5
+    screen "$1" | grep -q '^up42' && return 0
+  done
+  return 1
+}
 hash() { printf '%s' "$1" | shasum -a 256 | cut -c1-16; }
 
 ok() { if eval "$2"; then echo "ok    $1"; else echo "FAIL  $1"; fi; }
@@ -110,7 +119,7 @@ read_only() {
   ok "read-only: nothing prompted" "! has $r 'any(.type == \"waiting\")'"
   leave $r; await $r harness_exited 1 10
   ok "exit at idle" "has $r '.[-1].type == \"harness_exited\"'"
-  sleep 1 # until the shell is back
+  shell_back $r
   # As Rex's resume record starts it after a restart: no DISPATCH_RUN.
   local d line; d=$(dir $r); printf 'Reply with exactly: RESUMED' >"$d/message.md"
   line=$(WHAT=resume DIR=$d CONV=$(cat "$d/conversation") MSG=$d/message.md rx do "$S/adapter.lua")
@@ -179,7 +188,7 @@ queued() {
   await $r turn_ended 3 90; sleep 0.5
   ok "queued: two sent while it writes are held, and get one turn" "has $r 'map(select(.type == \"turn_ended\") | .queued) == [0, 2, 0]'"
   # It exits with the shell running, which leaves an entry in the queue for good.
-  leave $r; await $r harness_exited 1 10; sleep 1
+  leave $r; await $r harness_exited 1 10; shell_back $r
   local d line; d=$(dir $r); printf 'Reply with exactly: RESUMED' >"$d/message.md"
   line=$(WHAT=resume DIR=$d CONV=$(cat "$d/conversation") MSG=$d/message.md rx do "$S/adapter.lua")
   rx send -b "$(block $r)" "$line$CR"
@@ -243,7 +252,7 @@ tabs() {
   ok "tabs: four spaces when pasted" "await $r $(hash "${first//$tab/    }")"
   paste $r "$long"
   ok "tabs: four spaces in a long paste" "await $r $(hash "${long//$tab/    }")"
-  leave $r; await $r harness_exited 1 10; sleep 1
+  leave $r; await $r harness_exited 1 10; shell_back $r
   d=$(dir $r); printf '%s' "$first again" >"$d/message.md"
   line=$(WHAT=resume DIR=$d CONV=$(cat "$d/conversation") MSG=$d/message.md rx do "$S/adapter.lua")
   rx send -b "$(block $r)" "$line$CR"
