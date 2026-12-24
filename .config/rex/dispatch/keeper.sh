@@ -15,6 +15,9 @@ log=$state/daemon.log
 # The server's PATH may be launchd's: what the script starts needs these.
 PATH="$HOME/.bin:$HOME/.local/bin:/opt/homebrew/bin:${REX_BIN_DIR:+$REX_BIN_DIR:}$PATH"
 export PATH
+# Node from nvm, where there is no other: a job's program may need it.
+lib=$HOME/.bin/lib/node-path.sh
+[ -r "$lib" ] && . "$lib"
 rex=${REX_BIN:-rex}
 # The pane this may have been started from is nothing to do with it.
 unset REX_BLOCK REX_SESSION

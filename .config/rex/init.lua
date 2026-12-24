@@ -527,6 +527,8 @@ do
     pcall(rex.exec.start, {
       "/bin/sh", "-c",
       'log="${XDG_STATE_HOME:-$HOME/.local/state}/board-screen"; mkdir -p "$log"; '
+        -- Node from nvm, where there is no other: the runner and its tests need it.
+        .. 'lib="$HOME/.bin/lib/node-path.sh"; [ -r "$lib" ] && . "$lib"; '
         .. 'exec "$0" runner start --wait >>"$log/start.log" 2>&1',
       issue,
     }, {
