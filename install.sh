@@ -141,6 +141,8 @@ mkdir -p "$HOME/.pi/agent/extensions"
 # Rex restart, and whether its prompt holds a draft (Hunk notes wait for it).
 # web-search-kagi.ts: the web_search tool (Kagi; KAGI_API_KEY from ~/.env or
 # ~/.pi/agent/.env), with its helpers in lib/.
+# dispatch.ts: tells the dispatcher what a pi it started is doing (its transcript,
+# replies, which messages arrived) and applies the run's access; idle in any other pi.
 # Skipped when ~/.pi/agent/extensions already is this repo's folder (an older
 # setup linked ~/.pi itself here): pi loads these from it directly, and
 # linking would replace the repo's files with links to themselves.
@@ -150,6 +152,7 @@ if [ "$(cd "$HOME/.pi/agent/extensions" && pwd -P)" != "$(cd "$DOTFILES_DIR/.pi/
   # Global instructions, shared with Claude Code (.agents/AGENTS.md).
   ln -sfn "$DOTFILES_DIR/.agents/AGENTS.md" "$HOME/.pi/agent/AGENTS.md"
   ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/web-search-kagi.ts" "$HOME/.pi/agent/extensions/web-search-kagi.ts"
+  ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/dispatch.ts" "$HOME/.pi/agent/extensions/dispatch.ts"
   ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/lib" "$HOME/.pi/agent/extensions/lib"
   rm -f "$HOME/.pi/agent/extensions/workflow-modes"  # removed with Herdr
 fi
