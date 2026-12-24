@@ -252,6 +252,47 @@ do
   check("a background task's turn", strip(got[2]), { type = "working" })
 end
 
+-- A turn that an API error ended: the snapshot has the error's name (`error.code`), which is how a
+-- usage limit (`rate_limit`) is told from any other. Made by the docs' fields, not recorded.
+-- Through the reducer, as the daemon does it.
+do
+  local function fold(snap, ...)
+    for _, l in ipairs{ ... } do
+      l.t, l.run = "2026-12-24T09:00:00Z", RUN
+      snap = reduce.fold(snap, l)
+    end
+    return snap
+  end
+  local function failed(kind, name)
+    local root, dir = state_with_run()
+    hook(root, { run = RUN }, { hook_event_name = "StopFailure", session_id = "s", error = name, last_assistant_message = "It stopped." })
+    local snap = fold(nil, { type = "created", kind = kind, harness = "claude", cwd = "/", access = "write", keep_tab = "always" },
+      { type = "started", block = "block:b", session = "session:s", prompt_hash = "0" }, { type = "prompt", hash = "0" }, lines(dir)[1])
+    -- Rex says it too, without the name.
+    return fold(snap, { type = "status", state = "error", text = "It stopped." })
+  end
+  local function next_prompt()
+    local root, dir = state_with_run()
+    hook(root, { run = RUN }, { hook_event_name = "UserPromptSubmit", session_id = "s", prompt = "Go on." })
+    return lines(dir)[1]
+  end
+  for _, kind in ipairs{ "task", "session" } do
+    for _, name in ipairs{ "rate_limit", "server_error", "unknown", "a_name_of_a_later_version" } do
+      local what = "an error, " .. kind .. ", " .. name
+      local snap = failed(kind, name)
+      check(what, { snap.state, snap.reason, snap.error.code, snap.error.message, snap.error.final },
+        { "failed", "error", name, "It stopped.", true })
+      check(what .. ": in state.json", rex.json.decode(store.encode(snap, reduce.FIELDS)).error.code, name)
+      snap = fold(snap, next_prompt())
+      check(what .. ": the next turn", { snap.state, snap.error }, { "working" })
+      snap = fold(failed(kind, name), { type = "resumed", block = "block:c" }, next_prompt())
+      check(what .. ": the next turn, resumed", { snap.state, snap.error }, { "working" })
+    end
+    local snap = failed(kind, nil)
+    check("an error, " .. kind .. ", no name", { snap.state, snap.reason, snap.error.code, snap.error.message }, { "failed", "error", nil, "It stopped." })
+  end
+end
+
 -- ---- 2. which run ------------------------------------------------------------
 
 local BLOCK = "01a28b66-6b69-75b8-9446-d9fa4f341403"
