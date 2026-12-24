@@ -389,6 +389,14 @@ if wanted("run") then -- messages, reporting, ending, adopting
   wait_for("the one message", function() return store.read(store.path(r.run, "received/3")) end)
   check("deliver: whole", store.read(store.path(r.run, "received/3")), "a[201~\nrm -rf x\nb")
 
+  -- One that starts with "!" is a message, not a shell command, and known by its hash.
+  local bang = act("dispatch_send", { run = r.run, text = "!important: read this" })
+  check("deliver: a ! at the start", ops.deliver(r.run, bang.msg), "typed")
+  wait_for("the ! message", function() return store.read(store.path(r.run, "received/4")) end)
+  rex.sleep(0.5)
+  check("deliver: not a shell command", store.read(store.path(r.run, "received/4")), " !important: read this")
+  check("deliver: ! confirmed", ops.message_of(store.snapshot(r.run), bang.msg).status, "delivered")
+
   -- Typed, and its Enter lost: Enter alone is pressed, and only for that text.
   local lost = act("dispatch_send", { run = e.run, text = "its Enter was lost" }).msg
   check("enter: not for one still queued", ops.press_enter(e.run, lost), "not_there")
@@ -483,7 +491,7 @@ if wanted("run") then -- messages, reporting, ending, adopting
   local rl = line(r.run, "resumed")
   check("resume: line", { rl.tab_ours == nil, ops.message_of(store.snapshot(r.run), rl.msg).status }, { true, "delivered" })
   check("resume: the harness got it, on the same conversation",
-    { store.read(store.path(r.run, "received/4")), rl.command:find("--resume' 'fake-", 1, true) ~= nil }, { "carry\non", true })
+    { store.read(store.path(r.run, "received/5")), rl.command:find("--resume' 'fake-", 1, true) ~= nil }, { "carry\non", true })
 
   check("close", act("dispatch_close", { run = r.run }), { closed = true })
   wait_for("the tab to close", function() return not rexapi.exists(r.block) end)

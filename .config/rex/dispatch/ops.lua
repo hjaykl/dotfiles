@@ -626,7 +626,7 @@ function M.deliver(run, msg)
   -- The line before the keys. Killed in between, the message is never typed and
   -- ends `failed(unconfirmed)`; the other way round it would be typed twice.
   append(run, { type = "msg_typed", msg = msg, how = "typed" })
-  local ok, err = rexapi.type(snap.block, text)
+  local ok, err = rexapi.type(snap.block, lib.as_message(adapter.name, text))
   if not ok then return nil, "rex_failed", err end
   return "typed"
 end

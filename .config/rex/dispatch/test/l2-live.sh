@@ -223,13 +223,27 @@ tabs() {
   ok "tabs: kept in a message it is resumed with" "await $r $(hash "$first again")"
 }
 
-for check in read_only write_level push_level mid_turn permission question no_model background tabs; do
+# Pasted "!" makes a shell command of the message, unless there is a space before it,
+# which is not in what is reported. lib.as_message() counts on it. "#" and "/" are text.
+bang() {
+  local r=1219-0010-aaaa m
+  start $r "$S/work/bang" '{}' '!important: reply with exactly: HI'
+  ok "bang: a first message that starts with !" "await $r $(hash '!important: reply with exactly: HI')"
+  await $r turn_ended
+  for m in '!important: reply with exactly: ONE' '# Reply with exactly: TWO' '/Users/x is a path: reply with exactly: THREE'; do
+    case $m in !*) paste $r " $m" ;; *) paste $r "$m" ;; esac
+    ok "bang: pasted, a message: $m" "await $r $(hash "$m")"
+  done
+  leave $r
+}
+
+for check in read_only write_level push_level mid_turn permission question no_model background tabs bang; do
   $check >"$S/out/$check" 2>&1 &
   jobs_started="${jobs_started:-} $!"
   sleep 0.5
 done
 # shellcheck disable=SC2086  # a list of pids
 wait $jobs_started
-cat "$S"/out/{read_only,write_level,push_level,mid_turn,permission,question,no_model,background,tabs}
+cat "$S"/out/{read_only,write_level,push_level,mid_turn,permission,question,no_model,background,tabs,bang}
 echo "kept in $S"
 ! grep -hq '^FAIL' "$S"/out/[a-z]*

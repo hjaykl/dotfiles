@@ -79,6 +79,7 @@ while (sysread(STDIN, my $in, 65536)) {
     elsif ($raw =~ s/^\r//) {
       my $text = $buf; $buf = "";
       if ($text eq "/exit") { leave("prompt_input_exit") unless $mode eq "hang" }
+      elsif ($text =~ /^!/) { report("note", text => "shell: $text") } # as Claude Code does
       elsif (length $text) { accept_message($text) }
     } elsif ($raw =~ s/^\x04//) { leave("ctrl+d") unless $mode eq "hang" }
     elsif ($raw =~ s/^\x7f//) { chop $buf }

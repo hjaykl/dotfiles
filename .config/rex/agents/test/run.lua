@@ -81,6 +81,12 @@ check("ci pending", lib.ci_summary({ { status = "COMPLETED", conclusion = "SUCCE
 check("ci fail wins", lib.ci_summary({ { status = "IN_PROGRESS" }, { status = "COMPLETED", conclusion = "FAILURE" } }), "fail")
 check("ci status context", lib.ci_summary({ { state = "PENDING" } }), "pending")
 
+-- A "!" at the start of the box is a shell command.
+check("message: as it is", lib.as_message("claude", "# a !b\n!c"), "# a !b\n!c")
+check("message: a path", lib.as_message("claude", "/Users/x"), "/Users/x")
+check("message: ! to claude", lib.as_message("claude", "!important: x"), " !important: x")
+check("message: ! to pi, which trims", lib.as_message("pi", "\n!important: x"), "\226\128\139\n!important: x")
+
 -- Spawn commands.
 check("spawn claude", lib.spawn_command("claude", { model = "opus", effort = "high" }), "claude --model 'opus' --effort 'high'")
 check("spawn pi effort", lib.spawn_command("pi", { effort = "high" }), "pi --thinking 'high'")

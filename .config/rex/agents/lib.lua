@@ -342,6 +342,15 @@ function M.draft(session_id, block_id, agent)
   return ""
 end
 
+-- `text` as it is pasted into an agent's prompt box. A "!" at the start of the box
+-- makes the rest a shell command, run on Enter. In Claude Code (2.1.358) a space
+-- before it is enough, and is not in what it reports. pi trims the message first,
+-- so there it is a zero-width space, which trimming leaves.
+function M.as_message(agent, text)
+  if not text:find("^%s*!") then return text end
+  return (agent == "pi" and "\226\128\139" or " ") .. text
+end
+
 -- Paste `text` into the agent's prompt and submit it, once its prompt holds
 -- no draft (waiting up to `wait` seconds, default 600). A prompt that can't be
 -- read is waited for the same: someone may be typing there. SCRIPTS ONLY: it
@@ -362,7 +371,7 @@ function M.send(session_id, block_id, text, wait)
     waited = waited + 0.5
   end
   -- Bracketed paste, so the agent takes it as one message, then Enter.
-  local _, err = bcall("write", { session_id = session_id, block_id = block_id, data = "\27[200~" .. text .. "\27[201~" })
+  local _, err = bcall("write", { session_id = session_id, block_id = block_id, data = "\27[200~" .. M.as_message(agent, text) .. "\27[201~" })
   if err ~= nil then return nil, tostring(err) end
   rex.sleep(0.2)
   bcall("write", { session_id = session_id, block_id = block_id, data = "\r" })
