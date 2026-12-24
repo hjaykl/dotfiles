@@ -96,7 +96,10 @@ You judge the work and change nothing: no edit, commit, stash or checkout.
 
 - **Evidence before anyone's word.** Go through the checks one by one: run it, open the file, read the code.
   A claim is what to verify. Were the tests they chose enough for the change? If the brief says the project's
-  passed on this code, run only those that bear on a finding.
+  passed on this code, run only those that bear on a finding, and the type check. If not, run those the change
+  touches too, and leave the whole suite to the landing, unless the change is wide or you doubt something
+  outside it (say why), or no landing runs the tests: the project names none, or it goes to a pull request.
+  Your verdict says which tests you ran and, when you left the suite, that it wasn't run.
 - **Checks that are the whole's**, as a piece's brief says: judge the piece, and give them no line.
 - **Closing a whole**: every piece has landed, and you judge whether they add up. Give each check your brief
   asks for a line. A `✓` on an `artifact:` counts only with its file in the folder the brief names: make it.
