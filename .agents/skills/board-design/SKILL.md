@@ -59,7 +59,7 @@ Four, in his terms, and a fifth where pull requests are on. They are a projectio
 
 | Shown | Means | Mark |
 |---|---|---|
-| **Ideas** | Not being built, discussed or not. Nothing here starts, hands off or lands by itself | none, or `◇ discussing` |
+| **Ideas** | Not being built, discussed or not. Nothing here starts, hands off or lands by itself | none, `⠹ discussing` while its agent works, `◇ discussing` once it is idle |
 | **With agents** | An agent has it, or it waits its turn for one. Not his move | `⠹ opus`, `⠹ reviewing`, `⠹ landing`, `◌ WEB-15` (waits on it), `◌ queued` |
 | **Needs you** | His move, and only his | `● asks`, `● review`, `● PR #212`, `● stuck` |
 | **In Review** | Its PR is with his teammates. Only when some repo has `prs: on` | `◇ PR #208` |
@@ -68,6 +68,8 @@ Four, in his terms, and a fifth where pull requests are on. They are a projectio
 Canceled is out of sight. (Decided 2026-12-21: Ideas leaves the board for Planned; see "Plans".)
 
 **Five marks, each a shape and a word**, so it reads without colour: `⠹` working, `◌` waiting, `●` his, `◇` quiet or with someone else, `✓` done. The word carries the detail; don't add a shape. The reviewer's verdict, a standing approval and the kinds of stuck are not marks.
+
+**A working mark's colour is the kind of work, not the agent (decided 2026-12-22).** Green changes code: building (`⠹ opus`), landing, and any other working mark. Lilac only reads and talks: `⠹ reviewing`, `⠹ discussing`. Yellow stays his and red a problem. Two colours, fixed in the theme: no colour per agent or profile (the mark already names it), no setting, no legend, and no blue, which is too close to the selection's. A discussion has the spinner only while its agent works, and is a dim `◇ discussing` once it has answered (it was always `◇` before); it stays in Ideas (or Planned) either way.
 
 **A need is one of five**, ranked in this order, oldest first within each, and its row says which in words:
 
@@ -131,7 +133,7 @@ At most 26 rows in all, about ten of them everywhere. The bottom line shows the 
 - **Capture** (`c`, or `issue new`): a title, optionally a line more. It lands in Ideas, in the project on screen.
 - **Adopt** work already in flight (`issue adopt <branch | #pr | path>`, `--scan <repo>` for a whole repo): the board links what exists, makes the worktree from that branch and not from main, and asks one thing, who continues: an agent, told it is continuing, or him (`◇ yours`), so the board shows his own hand work too. It never commits for him, and asks before touching a checkout with uncommitted changes.
 
-**Discuss, then build.** `d` on an idea starts a discussion agent in its own tab and takes him there; the card stays in Ideas (`◇ discussing`). They talk in its chat, and the agent keeps the issue's description current (problem, approach, done when, open questions). It never changes code. Building starts when he says "go ahead" there (the agent runs `issue start` and carries on in the same conversation), or with `s`, or when a lead runs `issue start`. Discussion agents have a cap of their own (2), so a go-ahead never waits for room.
+**Discuss, then build.** `d` on an idea starts a discussion agent in its own tab and takes him there; the card stays in Ideas (`⠹ discussing`, `◇` once the agent is idle). They talk in its chat, and the agent keeps the issue's description current (problem, approach, done when, open questions). It never changes code. Building starts when he says "go ahead" there (the agent runs `issue start` and carries on in the same conversation), or with `s`, or when a lead runs `issue start`. Discussion agents have a cap of their own (2), so a go-ahead never waits for room.
 
 **Starting is one act.** `s` gives an idea to the default builder, and it starts when it may: nothing it waits on is open, and there is room. v1's gap between assigned and started is gone.
 
