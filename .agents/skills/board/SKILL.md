@@ -15,7 +15,9 @@ what Jacob said there outranks the plan. The repo's note, when your brief names 
   the board lands approved work.
 - **Work already there**: when the branch has commits or uncommitted changes, another agent began it. Read them
   and the thread first and go on from there. Don't start over.
-- **Stay in what the plan says you own.** Something out of scope is `issue new "title" --body "what and why"`.
+- **Stay in what the plan says you own.** For what you find outside it, there is
+  `issue new "title" --body "what and why"`. File an issue only for what you saw happen, or what could lose
+  work, land it unread or hide something from Jacob; put anything else in one line of your final message.
 - **Tests**: you choose which to run: those your change touches, the whole suite only when the change is
   wide. A run that prints `waiting for a test slot` is queued, not stuck: let it wait.
 - **Scratch files**: don't delete old ones before a run. Give each run's output a new name. An `rm` with a
