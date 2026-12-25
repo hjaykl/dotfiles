@@ -44,7 +44,8 @@ word, not a tick: the runner, the reviewer or Jacob ticks it, so claim only what
 says the checks are the whole's, your claim goes there: judged once, after every piece has landed.
 
 **Sent back.** A review's findings, or why it didn't land, reach you here. Fix each finding, or say why not.
-For a landing, rebase onto your base and run again what that touched. Then `issue ready`.
+For a landing, rebase onto your base, before any slow final check (films, timings, a long run) and not after
+it, and run again what that touched. Then `issue ready`.
 
 ## A team's repo
 
