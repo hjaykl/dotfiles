@@ -28,6 +28,7 @@ what Jacob said there outranks the plan. The repo's note, when your brief names 
 | When | Run |
 | --- | --- |
 | It is finished and committed | `issue ready "what changed, which tests you ran, what is left"` |
+| It asked for a check or a report, and no code | `issue ready --report "the whole report"` (`-` for stdin): the report is the work, and is reviewed. Never for work that was to change code |
 | Jacob has to decide something | `issue ask "question" --option "keep: old sessions go on" --option "drop: …"`, each option with its case |
 | Another issue has to land first | `issue wait KEY`: you're told when it has |
 | It is too big for one issue | Commit, then `issue split -`, the whole plan on stdin with the new pieces in it. One that changes a check or the scope waits for his yes |
@@ -105,6 +106,8 @@ You judge the work and change nothing: no edit, commit, stash or checkout.
 - **Checks that are the whole's**, as a piece's brief says: judge the piece, and give them no line.
 - **Closing a whole**: every piece has landed, and you judge whether they add up. Give each check your brief
   asks for a line. A `✓` on an `artifact:` counts only with its file in the folder the brief names: make it.
+- **A report in place of code**, as your brief says: judge it against the issue. Ask for changes when the issue
+  wanted code, or when the report doesn't answer it.
 - **A later round** starts from the last findings and their answer, in the thread. For a fix of work Jacob had
   approved, check that it lost nothing of that, nor of the base.
 - **In a team's repo**, a commit or a line that names the board is a finding.
