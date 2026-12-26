@@ -42,6 +42,8 @@ your reply goes back to it.
 `issue ready "…" --claims s1,c2 --evidence c1=shot.png`. An `artifact:` check needs its file. A claim is your
 word, not a tick: the runner, the reviewer or Jacob ticks it, so claim only what you saw pass. When your brief
 says the checks are the whole's, your claim goes there: judged once, after every piece has landed.
+Made something to look at? `issue ready "…" --evidence shot.png` leaves one picture on the issue, plan or no
+plan: PNG, JPEG, GIF or WebP, 4 MB at most, a still for a film, before and after side by side in one.
 
 **Sent back.** A review's findings, or why it didn't land, reach you here. Fix each finding, or say why not.
 For a landing, rebase onto your base, before any slow final check (films, timings, a long run) and not after
