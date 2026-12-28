@@ -301,6 +301,56 @@ if wanted("start") then -- starting, limits, reading
   check("list: open", #act("dispatch_list", { state = "open" }).runs, #opened)
   refused("list: bad state", "dispatch_list", { state = "asleep" }, "bad_args")
   refused("list: bad since", "dispatch_list", { since = "yesterday" }, "bad_args")
+
+  -- By pane and by issue. Runs made by hand, some of them days old: an id says when.
+  local function pane(n) return string.format("block:00000000-0000-7000-8000-%012d", n) end
+  local function by_hand(days, letters, n, owner, ref)
+    local at = os.time() - days * 86400
+    local run = os.date("%m%d-%H%M-", at) .. letters
+    store.create{ run = run, kind = "task", harness = "fake", owner = owner, ref = ref, cwd = WORK }
+    store.append(run, { src = "action", type = "created", t = os.date("!%Y-%m-%dT%H:%M:%SZ", at), kind = "task", harness = "fake",
+      owner = owner, ref = ref, cwd = WORK, access = "read-only", keep_tab = "never" })
+    store.append(run, { src = "action", type = "started", block = pane(n), session = MINE })
+    store.set_block(pane(n), run)
+    return run
+  end
+  local function listed(args)
+    local out = {}
+    for i, s in ipairs(act("dispatch_list", args).runs or { { run = "no answer" } }) do out[i] = s.run end
+    return out
+  end
+  local plain = listed{ limit = 1000 }
+  local old = by_hand(3, "aaaa", 1, "team:a", "X-1")
+  local older = by_hand(5, "bbbb", 2, "team:b", "X-1")
+  local other = by_hand(4, "cccc", 3, "team:a", "X-10")
+  check("list: neither filter: a day, as before", listed{ limit = 1000 }, plain)
+  check("list: a pane's run, days old", listed{ block = pane(1) }, { old })
+  check("list: a pane by its bare id", listed{ block = (pane(1):gsub("^block:", "")) }, { old })
+  check("list: since does not apply to a pane", listed{ block = pane(1), since = "1h" }, { old })
+  check("list: several panes, newest first, each once", listed{ block = table.concat({ pane(2), pane(1), r.block, pane(1) }, ",") },
+    { r.run, old, older })
+  check("list: panes and owner", listed{ block = pane(1) .. "," .. pane(2), owner = "team:b" }, { older })
+  check("list: panes and state", listed{ block = pane(1) .. "," .. r.block, state = "idle" }, { r.run })
+  check("list: panes and limit", listed{ block = pane(2) .. "," .. pane(1), limit = 1 }, { old })
+  check("list: panes and ref", listed{ block = pane(1) .. "," .. pane(3), ref = "X-10" }, { other })
+  check("list: no pane named, no run", listed{ block = "" }, {})
+  check("list: an issue's runs, exact, days old", listed{ ref = "X-1" }, { old, older })
+  check("list: an issue and since", listed{ ref = "X-1", since = "4d" }, { old })
+  check("list: an issue and owner", listed{ ref = "X-1", owner = "team:b" }, { older })
+  check("list: an issue and limit", listed{ ref = "X-1", limit = 1 }, { old })
+  check("list: an issue with none", listed{ ref = "X-2" }, {})
+  refused("list: an issue and a bad since", "dispatch_list", { ref = "X-1", since = "yesterday" }, "bad_args")
+  -- Its run went on in another pane; the old pane's index entry stays.
+  store.append(other, { src = "action", type = "resumed", block = pane(4), session = MINE })
+  store.set_block(pane(4), other)
+  check("list: a pane its run has left", listed{ block = pane(3) .. "," .. pane(4) }, { other })
+  check("list: a pane its run has left, alone", listed{ block = pane(3) }, {})
+  -- A run's folder moved away: its index entry stays.
+  os.rename(store.dir(old), SCR .. "/moved-away")
+  check("list: a run's folder gone, a pane with no run", act("dispatch_list", { block = pane(1) .. "," .. pane(9) }), { runs = {} })
+  check("list: and the other panes are answered", listed{ block = pane(1) .. "," .. pane(2) }, { older })
+  check("list: an issue's run whose folder is gone", listed{ ref = "X-1" }, { older })
+  for _, run in ipairs{ old, older, other } do store.done(run) end
   local res = act("dispatch_result", { run = r.run })
   check("result", { res.state, res.turns, res.answer_file, res.dir, res.summary },
     { "idle", 1, store.path(r.run, "answer.md"), store.dir(r.run), "Got it" })

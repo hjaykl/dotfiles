@@ -105,9 +105,30 @@ action("dispatch_status", "Dispatch: Status of a Run",
 local STATES = { queued = true, starting = true, working = true, waiting = true, idle = true,
   done = true, failed = true, stopped = true, gone = true }
 
+-- The runs in these panes (ids with commas), newest first, from the index: no walk through every run.
+-- Left out: a pane with no run, one whose run's folder is gone, and one its run has moved on from.
+local function runs_in(blocks)
+  local found, seen = {}, {}
+  for block in blocks:gmatch("[^,%s]+") do
+    block = "block:" .. block:gsub("^block:", "")
+    local run = store.block_run(block)
+    local snap = run and not seen[run] and store.snapshot(run)
+    if snap and snap.block == block then
+      seen[run] = true
+      found[#found + 1] = snap
+    end
+  end
+  table.sort(found, function(a, b)
+    if a.created ~= b.created then return a.created > b.created end
+    return a.run > b.run
+  end)
+  for i, snap in ipairs(found) do found[i] = snap.run end
+  return found
+end
+
 action("dispatch_list", "Dispatch: List Runs",
-  "Runs, newest first. state= takes several with commas, and active or open.",
-  { state = "string?", owner = "string?", since = "string?", limit = "number?" },
+  "Runs, newest first. state= takes several with commas, and active or open; block= takes panes, ref= is exact, both at any age.",
+  { state = "string?", owner = "string?", since = "string?", limit = "number?", block = "string?", ref = "string?" },
   function(_, args)
     local wanted
     for word in (args.state or ""):gmatch("[^,%s]+") do
@@ -122,17 +143,18 @@ action("dispatch_list", "Dispatch: List Runs",
       end
     end
     local since
-    if args.since ~= "none" then
+    if args.since ~= "none" and (args.since or not args.ref) then
       since = store.duration(args.since or "1d")
       if not since then return problem("bad_args", "since must be like 90s, 20m, 2h, 1d or a number of seconds") end
     end
     local limit = tonumber(args.limit or 50)
     if not limit or limit < 1 then return problem("bad_args", "limit must be a number, 1 or more") end
     local runs = {}
-    for _, run in ipairs(store.runs{ since = since }) do
+    for _, run in ipairs(args.block and runs_in(args.block) or store.runs{ since = since }) do
       if #runs >= limit then break end
       local snap = store.snapshot(run)
-      if snap and (not wanted or wanted[snap.state]) and (not args.owner or ops.matches(args.owner, snap.owner)) then
+      if snap and (not wanted or wanted[snap.state]) and (not args.owner or ops.matches(args.owner, snap.owner))
+        and (not args.ref or snap.ref == args.ref) then
         runs[#runs + 1] = shown(snap, { messages = true, _ = true })
       end
     end
