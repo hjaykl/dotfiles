@@ -761,7 +761,9 @@ function M.pr_map(top, common, fresh)
     if ok and data and data.at and os.time() - data.at < M.PR_TTL then return data.prs or {} end
   end
   local r, err = rex.exec({ "gh", "pr", "list", "--state", "open", "--limit", "200", "--json",
-    "number,headRefName,isDraft,reviewDecision,statusCheckRollup,url" }, { cwd = top, timeout = 20 })
+    "number,headRefName,isDraft,reviewDecision,statusCheckRollup,url" }, { cwd = top, timeout = 20,
+    -- Rex's server may not have Homebrew on its PATH.
+    env = { PATH = HOME .. "/.local/bin:/opt/homebrew/bin:" .. (os.getenv("PATH") or "/usr/bin:/bin") } })
   if not r then return {}, tostring(err) end
   if not r.ok then return {}, "gh: " .. (r.stderr:match("^[^\n]*") or "failed") end
   local prs = {}
