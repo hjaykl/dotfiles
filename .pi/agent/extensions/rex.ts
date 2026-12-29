@@ -10,6 +10,10 @@
  *   Resume (OSC 7577)   "pi --session <id>", so a Rex server restart brings
  *                       this pane back in this conversation. Rex trusts it
  *                       through the resume.trust.pi rule in ~/.config/rex/init.lua.
+ *   Pane (session file) a "rex-pane" entry, { block }, when the session starts
+ *                       in a pane other than the last one it noted, so the
+ *                       board can tell whose spend it is. Never sent to the
+ *                       model. Written for pi -p too.
  *   agent_wait (tool)   wait in the background for a teammate agent's answer
  *                       (~/.bin/rex-agent wait); it arrives as a message after
  *                       the current turn, waking this pi if idle. The lead
@@ -19,7 +23,8 @@
  *                       so ~/.config/rex/agents/cli.lua (Hunk notes) waits
  *                       instead of pasting into what you are typing.
  *
- * Does nothing outside Rex (no REX_BLOCK) or without a UI (pi -p).
+ * Does nothing outside Rex (no REX_BLOCK), and only notes the pane without a
+ * UI (pi -p).
  * Escapes go out in one write() each, between TUI frames.
  */
 
@@ -71,6 +76,13 @@ export default function (pi: ExtensionAPI) {
     const id = ctx.sessionManager.getSessionId();
     if (!id || !ctx.sessionManager.getSessionFile()) return; // --no-session: nothing to resume
     resume(`argv=${["pi", "--session", id].map(b64).join(",")}:cwd=${b64(ctx.cwd)}`);
+  };
+
+  // ---- pane, in the session file ---------------------------------------------
+  const notePane = (ctx: ExtensionContext) => {
+    if (!ctx.sessionManager.getSessionFile()) return; // --no-session
+    const last = ctx.sessionManager.getEntries().findLast((e) => e.type === "custom" && e.customType === "rex-pane") as any;
+    if (last?.data?.block !== block) pi.appendEntry("rex-pane", { block });
   };
 
   // ---- draft flag ------------------------------------------------------------
@@ -156,6 +168,7 @@ export default function (pi: ExtensionAPI) {
       : chunk instanceof Uint8Array && Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength).includes(PROMPT_START);
 
   pi.on("session_start", async (_event, ctx) => {
+    notePane(ctx);
     ui = ctx.hasUI;
     if (!ui) return;
     watchPromptMarks();
