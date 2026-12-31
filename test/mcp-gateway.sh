@@ -98,6 +98,7 @@ import http from "node:http"; import fs from "node:fs"; import { spawn } from "n
 let read = 0;
 http.createServer((q, s) => { let b = ""; q.on("data", d => b += d); q.on("end", () => {
   const m = JSON.parse(b || "{}"); if (m.id === undefined) return s.writeHead(202).end();
+  if (m.params?.arguments?.fail) return s.writeHead(403).end("no");
   if (m.method === "tools/call") read++;
   const result = m.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } }
     : m.method === "tools/list" ? { tools: ["kagi_search_fetch", "kagi_extract", "secret_tool"].map(name => ({ name, inputSchema: { type: "object" } })) }
@@ -106,10 +107,18 @@ http.createServer((q, s) => { let b = ""; q.on("data", d => b += d); q.on("end",
 const log = fs.openSync("/tmp/log", "w"); spawn("/program", ["-f", "/in/config.json"], { stdio: ["ignore", log, log] });
 const keys = JSON.parse(process.env.KEYS), url = "http://127.0.0.1:18790/mcp";
 for (let i = 0; i < 100 && !(await fetch(url).catch(() => 0)); i++) await new Promise(r => setTimeout(r, 100));
-const ask = async (who, method, params = {}) => { const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-agent": "test " + who, ...(keys[who] ? { authorization: "Bearer " + keys[who] } : {}) }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }); return r.status + " " + (await r.text()).replace(/^event: message\ndata: /, "").trim(); };
+const ask = (who, method, params = {}) => send(who, JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }));
+const send = async (who, body) => { const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-agent": "test " + who, ...(who !== "nokey" ? { authorization: "Bearer " + (keys[who] || keys.implementer) } : {}) }, body }); return r.status + " " + (await r.text()).replace(/^event: message\ndata: /, "").trim(); };
 const out = {}, call = (who, name, args = {}) => ask(who, "tools/call", { name: "web_" + name, arguments: args });
 out.nokey = await call("nokey", "kagi_search_fetch", { query: "x" }); out.wrong = await call("wrong", "kagi_search_fetch", { query: "x" });
-out.idle = await call("idle", "kagi_search_fetch", { query: "x" }); out.idleList = await ask("idle", "tools/list"); out.other = await call("implementer", "secret_tool"); out.readBefore = read;
+out.idle = await call("idle", "kagi_search_fetch", { query: "x" }); out.idleList = await ask("idle", "tools/list"); out.other = await call("implementer", "secret_tool"); 
+const raw = args => `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"web_kagi_extract",${args}}}`;
+out.unlisted = await ask("unlisted", "tools/call", { name: "gitea_list", arguments: {} }); out.bare = await ask("bare", "tools/call", { name: "kagi_extract", arguments: {} });
+out.twice = await send("twice", raw('"arguments":{"url":"https://example.com"},"arguments":{"url":"http://127.0.0.1/"}'));
+out.garbage = await send("garbage", "{"); out.batch = await send("batch", "[" + raw('"arguments":{"url":"http://127.0.0.1/"}') + "]");
+out.readBefore = read;
+await fetch(url, { headers: { accept: "text/event-stream", "x-agent": "test get", authorization: "Bearer " + keys.implementer }, signal: AbortSignal.timeout(500) }).catch(() => 0);
+out.broken = await ask("broken", "tools/call", { name: "web_kagi_search_fetch", arguments: { fail: true } });
 out.search = await call("implementer", "kagi_search_fetch", { query: "x" }); out.list = await ask("reviewer", "tools/list");
 out.pages = {}; for (const p of JSON.parse(process.env.PAGES)) { const n = read, a = await call("reviewer", "kagi_extract", p); out.pages[JSON.stringify(p)] = read > n ? "read" : a.includes("refused: not the address") ? "refused" : a; }
 await new Promise(r => setTimeout(r, 300)); console.log(JSON.stringify(out)); console.log("LOG"); console.log(fs.readFileSync("/tmp/log", "utf8")); process.exit();
@@ -133,6 +142,13 @@ has "a role that may use nothing is refused" "$(v idle)" "unknown resource"
 is "  and logged" "$(c idle)" "1 false idle web kagi_search_fetch"
 is "  and is shown no tool" "$(v idleList | sed 's/^200 //' | jq -c .result.tools)" "[]"
 has "a tool the list leaves out is refused" "$(v other)" "unknown resource"
+for w in unlisted bare twice garbage batch; do
+  is "a call it can't place is refused: $w" "$(v $w | cut -c1)" 4
+  is "  and logged as refused, once" "$(jq -r "select(.agent == \"test $w\") | .allowed" "$tmp/calls" | xargs)" false
+done
+has "  with its role, and the server it asked for" "$(jq -r 'select(.agent == "test unlisted") | "\(.role) \(.why)"' "$tmp/calls")" "implementer mcp: invalid request parameters: unknown service gitea"
+is "a call that the server itself turns down was allowed" "$(c broken)" "1 true implementer web kagi_search_fetch"
+is "listening for messages is no call" "$(c get)" ""
 is "none of those reached the server" "$(v readBefore)" 0
 has "a role that may search does, with the server's key added" "$(v search)" "ANSWER Bearer the-search-key"
 is "  and both are logged" "$(c implementer)" "1 false implementer web secret_tool 1 true implementer web kagi_search_fetch"
@@ -144,4 +160,5 @@ is "the log has no key, no answer, no question" "$(grep -c -e ANSWER -e the-sear
 is "each line says when" "$(jq -r '.time | test("^20..-..-..T")' "$tmp/calls" | sort -u)" true
 ;;
 esac
+[ -z "${KEEP:-}" ] || cp "$tmp/out" "$KEEP"
 [ $fails = 0 ] || { echo "$group: $fails failed"; exit 1; }

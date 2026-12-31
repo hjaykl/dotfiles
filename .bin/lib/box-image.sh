@@ -1,6 +1,7 @@
 # The recipe of a box's image: run by `box image` as root in a fresh VM made from
 # BOX_BASE_IMAGE, never on the Mac. A change here (or a new pin) makes `box` ask for
 # `box image` again. This repo is public, and so is what is in here.
+[ "$(uname -s)" = Linux ] || { echo "box-image.sh: only for the VM of box image" >&2; return 1 2>/dev/null || exit 1; }
 set -euo pipefail
 claude=2.1.358 pi=1.4.0 # pi has MCP of its own since 0.99
 

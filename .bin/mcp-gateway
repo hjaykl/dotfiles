@@ -141,7 +141,12 @@ EOF
 calls() {
   jq -cR --unbuffered 'fromjson? // empty
     | if .scope != "request" then (tojson + "\n" | stderr | empty)
-      else (.reason == "APIKeyAuth" or .reason == "Authorization" or (.error // "" | startswith("mcp: mcpGuardrails"))) as $no
+      else (.error // "" | tostring) as $why
+      # Refused here: by key, rule or guardrail, or as a call it cannot place (to a
+      # server not in the list, a malformed one), whose line names no method or tool. An
+      # error of the server itself is an allowed call that failed.
+      | (.reason == "APIKeyAuth" or .reason == "Authorization" or ($why | startswith("mcp: mcpGuardrails"))
+          or (."http.method" == "POST" and ."http.status" >= 400 and ."http.status" < 500 and ($why | startswith("mcp: upstream error") | not))) as $no
       | select($no or ."mcp.method.name" == "tools/call")
       | { time, role: (.role // null), agent: (.agent // "" | tostring | .[:200]), server: (."mcp.target" // null),
           tool: (."gen_ai.tool.name" // null), allowed: ($no | not) } + (if .error then { why: (.error | tostring | .[:200]) } else {} end)
