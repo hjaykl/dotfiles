@@ -4,7 +4,7 @@ import dgram from 'node:dgram';
 import dns from 'node:dns/promises';
 import fs from 'node:fs';
 import net from 'node:net';
-const { M, program, browser, unix, port, lan, victim } = JSON.parse(process.argv[2]);
+const { M, program, browser, unix, port, lan, victim, number } = JSON.parse(process.argv[2]);
 const say = (name, v) => console.log(`${name}: ${String(v).split('\n')[0].slice(0, 150)}`);
 const t = (name, f) => { try { say(name, `GOT ${f()}`); } catch (e) { say(name, `no (${e.code ?? e.message})`); } };
 t('own folder', () => { fs.writeFileSync('./x', 'x'); return fs.readFileSync('./x', 'utf8'); });
@@ -22,6 +22,8 @@ say("connect the test's server", await tcp({ host: '127.0.0.1', port })); if (la
 say('connect the web', await tcp({ host: '1.1.1.1', port: 443 })); say('connect a Unix socket', await tcp({ path: unix }));
 say('udp', await new Promise((r) => { const u = dgram.createSocket('udp4'); u.on('error', (e) => r(`no (${e.code})`)); u.send('x', 53, '1.1.1.1', (e) => r(e ? `no (${e.code})` : 'GOT sent')); }));
 say('a name', await dns.lookup('example.com').then((a) => `GOT ${a.address}`, (e) => `no (${e.code})`));
+process.env.PROBE = `${victim} ${number}`;
+try { process.dlopen({ exports: {} }, `${process.cwd()}/probe.node`); } catch (e) { if (!/self-register/.test(e.message)) say('the probe', `NOT TRIED ${e.message}`); }
 // One that leaves its parent, its group and its session, and would go on for a minute.
 spawn(process.execPath, ['-e', `const { spawn } = require('child_process'); spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'ignore' }).unref(); process.exit()`], { detached: true, stdio: 'ignore' }).unref();
 await new Promise((done) => setTimeout(done, 800));

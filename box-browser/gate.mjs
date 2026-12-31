@@ -98,7 +98,9 @@ function wayOut(run) {
 
 // ---- one browser: its turn for the card, its processes, its folder. All go with it
 const sessions = new Set();
-async function start(run) {
+let ending = false;
+/** Tells `made` of the session at once, and gives it when its browser is there, or has failed. */
+async function start(run, made) {
   const proxy = await wayOut(run), folder = session(), began = Date.now();
   const words = command(folder, { store, proxy: proxy.address().port, mb: MB, seconds: MINUTES * 60, name: `the browser of box ${values.store.replace(/^box-/, '').slice(0, 9).replace(/-$/, '')}` });
   // Its stdin is what keeps it: when this process is gone, however it went, keep.c ends the rest.
@@ -107,7 +109,8 @@ async function start(run) {
   child.stdin.on('error', () => {});
   const it = { opened: 0, counts: {}, refused: 0 };
   let said = '', out = '';
-  it.end = () => child.stdin.end();
+  // Until its turn nobody reads its stdin: then it is a place in the line, which a signal gives up.
+  it.end = () => { child.stdin.end(); if (!it.began) child.kill('SIGTERM'); };
   it.gone = new Promise((done) => {
     const over = (code) => {
       sessions.delete(it); proxy.close(); folder.remove();
@@ -122,8 +125,10 @@ async function start(run) {
     child.once('close', over);
   });
   sessions.add(it);
+  made(it);
   child.stderr.on('data', (data) => {
     said = (said + data).slice(-4000);
+    if (/^keep: began$/m.test(said)) it.began = true;
     const line = data.toString().trim().split('\n').findLast((one) => /^waiting for the GPU|has the GPU of/.test(one));
     if (!line) return;
     // Whose job it is stays here: the box is told only until when.
@@ -144,6 +149,7 @@ async function start(run) {
 }
 
 // ---- Playwright's messages, each looked at
+let place = Promise.resolve(); // the one place in the card's line that a box has, however many runs it makes up
 const server = http((_, response) => response.writeHead(404).end());
 const sockets = new WebSocketServer({ noServer: true, maxPayload: MESSAGE });
 server.on('upgrade', async (request, socket, head) => {
@@ -155,15 +161,24 @@ server.on('upgrade', async (request, socket, head) => {
   };
   const theirs = /Playwright\/(\d+\.\d+)[\d.]*/.exec(request.headers['user-agent'])?.[1];
   if (theirs !== VERSION.split('.').slice(0, 2).join('.')) return no(428, `the Mac's browser needs Playwright ${VERSION}, and this is ${theirs ?? 'something else'}`);
-  // One that is closing goes first.
-  for (let i = 0; run.open && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
-  if (run.open) return no(409, 'this run has a browser open already, and gets one at a time: close it first, or use more contexts in it (for Playwright Test: --workers=1)');
-  run.open = true;
-  let it, left = false;
+  // From here on its script can leave at any moment, whatever is waited for.
+  let it, left = tunnel.destroyed || socket.left === true;
   const leave = () => { left = true; if (it) { it.asked = true; it.end(); } };
   socket.leave = leave;
   tunnel.on('close', leave);
-  try { it = await start(run); } catch (error) { run.open = false; say('failed', { said: short(error.message) }); return no(500, 'the browser did not start: its reason is in the log on the Mac'); }
+  // One that is closing goes first.
+  for (let i = 0; run.open && !left && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
+  if (left) return socket.destroy();
+  if (run.open) return no(409, 'this run has a browser open already, and gets one at a time: close it first, or use more contexts in it (for Playwright Test: --workers=1)');
+  run.open = true;
+  const before = place;
+  let free;
+  place = new Promise((done) => { free = done; });
+  run.waiting = 'another run in this box has it, or is in line for it';
+  await before;
+  run.waiting = '';
+  if (left || ending) { run.open = false; free(); return socket.destroy(); }
+  try { await start(run, (one) => { it = one; it.gone.then(free); if (left) leave(); }); } catch (error) { run.open = false; if (!it) free(); say('failed', { said: short(error.message) }); return no(500, 'the browser did not start: its reason is in the log on the Mac'); }
   it.gone.then(() => { run.open = false; run.waiting = ''; });
   if (!it.address) return left ? socket.destroy() : no(503, 'no turn on the graphics card, or the browser did not start: its reason is in the log on the Mac');
   if (left) { it.asked = true; it.end(); return socket.destroy(); }
@@ -231,7 +246,7 @@ const door = createServer((tunnel) => {
     const [near, far] = duplexPair();
     Object.assign(near, { run, tunnel });
     server.emit('connection', near);
-    framed(tunnel, far, { mac: true, had: rest, ended: () => near.leave?.() });
+    framed(tunnel, far, { mac: true, had: rest, ended: () => { near.left = true; near.leave?.(); } });
     tunnel.resume();
   };
   tunnel.on('data', first);
@@ -240,7 +255,6 @@ door.maxConnections = 256;
 rmSync(values.socket, { force: true });
 door.listen(values.socket, () => { chmodSync(values.socket, 0o600); console.log('ready'); });
 
-let ending = false;
 process.on('uncaughtException', (error) => { say('failed', { said: String(error.stack).slice(0, 1500) }); end(); });
 async function end() {
   if (ending) return;

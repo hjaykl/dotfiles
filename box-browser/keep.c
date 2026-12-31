@@ -83,6 +83,7 @@ int main(int argc, char **argv) {
     perror("keep: exec"); _exit(127);
   }
 
+  fprintf(stderr, "keep: began\n"); // it has its turn: the gate reads this
   int code = -1, status = 0, reaped = 0;
   double peak = 0;
   while (code < 0) {

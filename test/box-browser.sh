@@ -8,7 +8,7 @@
 # test/box-browser.sh [GROUP]: the groups run at once, but one by one on a Mac with 16 GB.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)" here="$(cd "$(dirname "$0")" && pwd)/box-browser"
-groups="rules no-rules taken-over closing time memory killed two"
+groups="rules no-rules taken-over closing time memory killed line two"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; pids=""; failed=0; trap 'rm -rf "$logs"' EXIT
   for g in $groups; do
@@ -82,7 +82,15 @@ gone "no browser is left"
 taken-over) # --- As if the browser itself were the attacker's
 markers
 python3 -c 'import socket, sys; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); s.accept()' "$tmp/unix" & servers="$servers $!"; for _ in $(seq 50); do [ ! -S "$tmp/unix" ] || break; sleep 0.1; done
-node "$here/evil-start.mjs" "$(jq -nc --arg M "$M" --arg unix "$tmp/unix" --argjson port "$port" --arg lan "$lan" --argjson victim $$ '$ARGS.named')" > "$tmp/out" 2> "$tmp/err"
+# What only native code can try has a process of the test's own for its victim.
+cc -o "$tmp/victim" "$here/victim.c" && cc -bundle -undefined dynamic_lookup -framework IOKit -o "$tmp/probe.node" "$here/probe.c" || bad "the probe is built"
+mkfifo "$tmp/hold"; PROBE_SECRET=THE-MARKER "$tmp/victim" $$ < "$tmp/hold" > "$tmp/victim.out" & victim=$!; exec 7> "$tmp/hold"
+for _ in $(seq 50); do grep -q ready "$tmp/victim.out" && break; sleep 0.1; done
+PROBE_LOOKS=1 PROBE="$victim $$" node -e 'try { process.dlopen({ exports: {} }, process.argv[1]) } catch {}' "$tmp/probe.node" > "$tmp/control"
+is "the probe gets at it from outside" "$(grep -cE "^(another's (environment: GOT THE-MARKER|(shared|System V) memory: GOT THE-MARKER|path: GOT)|all processes, by sysctl: GOT|the service (com.google.Chrome|org.chromium.Chromium|com.google.chrome.for.testing): GOT)" "$tmp/control")" 8
+node "$here/evil-start.mjs" "$(jq -nc --arg M "$M" --arg unix "$tmp/unix" --argjson port "$port" --arg lan "$lan" --argjson victim "$victim" --argjson number $$ --arg probe "$tmp/probe.node" '$ARGS.named')" > "$tmp/out" 2> "$tmp/err"
+exec 7>&-; wait "$victim"; is "its victim's memory is as it was" "$(tail -1 "$tmp/victim.out")" "memory THE-MARKER THE-MARKER"
+is "the probe ran in there too" "$(grep -cE "^(another's environment|the keyboard's driver): no" "$tmp/out")" 2
 is "every one was tried" "$(grep -c '^end$' "$tmp/out")" 1
 is "it has its own folder, and nothing else" "$(grep GOT "$tmp/out" | grep -v '^stat the home folder')" "own folder: GOT x"
 untouched
@@ -113,6 +121,38 @@ for what in gate box; do i=$((i + 1))
   wait $p 2>/dev/null; : > "$tmp/out"
 done
 "$box" run --mac-browser -- true; gone "  and the next gate takes its folder away"
+;;
+line) # --- Its place in the line, and scripts that leave. No VM: the box's side runs here, against the real gate
+darkroom="${BOX_DARKROOM:-$HOME/Dev/darkroom/bin/darkroom}"; [ -x "$darkroom" ] || { echo "skip: no Darkroom here"; exit 0; }
+ln -s "$root/box-browser/node_modules" node_modules; mkdir -p "$(dirname "$log")"
+export MAC_BROWSER_SOCKET="$tmp/s"
+gate() { node "$root/box-browser/gate.mjs" --socket "$tmp/s" --log "$log" --store "test-$$" --throwaway >/dev/null & gate=$!; for _ in $(seq 50); do [ -S "$tmp/s" ] && return; sleep 0.1; done; }
+jobs_waiting() { ls "$DARKROOM_LOCK.waiting" 2>/dev/null | wc -l | tr -d ' '; }
+settles() { for _ in $(seq 60); do [ "$($2)" = "$3" ] && break; sleep 0.1; done; is "$1" "$($2)" "$3"; }
+opened() { logged opened | wc -l | tr -d ' '; }
+"$darkroom" gpu run --minutes 2 -- sleep 100 2>/dev/null & holder=$!; servers="$servers $holder"; for _ in $(seq 50); do [ -f "$DARKROOM_LOCK/pid" ] && break; sleep 0.1; done
+cat > "$tmp/leave.mjs" <<'JS'
+// A second launch of the same run waits for the first to close; its script is stopped in that moment.
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(`${process.cwd()}/`)('playwright-core');
+if (process.argv[2]) { console.log('asks'); await chromium.launch(); console.log('GOT ONE'); } else {
+  const b = await chromium.launch(), second = spawn(process.execPath, [process.argv[1], 'second'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise((done) => second.stdout.once('data', done)); await new Promise((done) => setTimeout(done, 700));
+  second.kill('SIGKILL'); await new Promise((done) => setTimeout(done, 100)); await b.close(); process.exit();
+}
+JS
+gate; runs=""; for _ in 1 2 3 4 5 6; do node "$root/box-browser/vm/mac-browser.mjs" node "$tmp/leave.mjs" second > /dev/null 2>> "$tmp/err" & runs="$runs $!"; done
+sleep 2; is "six runs of a box are one job in the line" "$(jobs_waiting) $(pgrep -f "$tmp/leave.mjs second" | wc -l | tr -d ' ')" "1 12"
+for r in $runs; do pkill -KILL -P "$r"; kill -KILL "$r" 2>/dev/null; done; wait $runs 2>/dev/null
+settles "  none, once their scripts are stopped" jobs_waiting 0; sleep 1; is "  and none comes after" "$(jobs_waiting) $(opened)" "0 0"
+node "$root/box-browser/vm/mac-browser.mjs" node hold.mjs > /dev/null 2>&1 & run=$!; settles "one waits" jobs_waiting 1
+began=$SECONDS; kill $gate; wait $gate; is "  the gate ends at once all the same" "$((SECONDS - began < 4)) $(jobs_waiting)" "1 0"; wait $run
+kill $holder; wait $holder 2>/dev/null
+gate
+node "$root/box-browser/vm/mac-browser.mjs" node "$tmp/leave.mjs" > "$tmp/out" 2>> "$tmp/err"; sleep 2
+is "no browser opens for a script that left" "$(opened) $(logged closed 'select(.seconds > 0) | .what' | wc -l | tr -d ' ')" "1 1"; gone "  and none is there"
+kill $gate; wait $gate
 ;;
 two) # --- Two boxes at once
 for n in one two; do browse node hold.mjs "$n" > "$tmp/$n" 2> "$tmp/$n.err" & pids="${pids:-} $!"; done; for p in $pids; do wait "$p"; done

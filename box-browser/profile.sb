@@ -6,9 +6,14 @@
 
 (allow process-fork)
 (allow process-exec (literal (param "NODE")) (subpath (param "BROWSER")))
+; Of other processes nothing: their environment and arguments can hold logins. (deny default) leaves
+; these open by itself, so they are named. A later line wins over an earlier one.
+(deny process-info*)
 (allow process-info* signal mach-priv-task-port (target same-sandbox))
 (allow sysctl-read system-info)
-(allow ipc-posix-shm* ipc-posix-sem*)
+(deny sysctl-read (sysctl-name-prefix "kern.proc"))
+; Nor memory shared by name. The browser shares its own without one.
+(deny ipc-posix* ipc-sysv*)
 
 ; Files. It writes in its own folder and in its box's store of finished shaders. It reads the system,
 ; node, the browser and this program: nothing of the person's.
@@ -39,9 +44,10 @@
 (allow mach-lookup (global-name "com.apple.bsd.dirhelper"))
 
 ; Between the browser's own processes, then fonts and what every program asks for.
-(allow mach-register)
-(allow mach-lookup (global-name-regex #"^org\.chromium\.") (global-name-regex #"^com\.google\.")
-  (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer") (global-name "com.apple.FontServer")
+; Its processes find each other by one name, with the number of the first of them.
+(allow mach-register mach-lookup
+  (global-name-regex #"^org\.chromium\.Chromium\.MachPortRendezvousServer\.[0-9]+$"))
+(allow mach-lookup (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer") (global-name "com.apple.FontServer")
   (global-name "com.apple.system.logger") (global-name "com.apple.system.notification_center")
   (global-name "com.apple.system.opendirectoryd.libinfo"))
 (allow user-preference-read (preference-domain "kCFPreferencesAnyApplication") (preference-domain "com.google.chrome.for.testing"))
