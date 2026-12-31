@@ -25,9 +25,10 @@ vm_state() { # vm
 #   logins: "variable name-in-the-store host headers" a line
 #   root:   a certificate file to believe besides the Mac's own, or empty
 #   socket: a Unix socket on the Mac that it may use (vm_socket), or empty
+#   environment: a NAME=value for all that runs in it, or empty
 # The root is for msb's own way out: inside, every certificate is msb's, so the VM needs
 # none of the Mac's (--trust-host-cas).
-vm_create() { # vm image memory sites logins file-to-copy path-inside root socket
+vm_create() { # vm image memory sites logins file-to-copy path-inside root socket environment
   local conf rules ports="" p rc=0; conf="$(mktemp "${TMPDIR:-/tmp}/box-login.XXXXXX")"
   vm_logins "$5" > "$conf"
   rules="$(printf '%s\n' "$4" | vm_rules)"
@@ -44,7 +45,7 @@ vm_create() { # vm image memory sites logins file-to-copy path-inside root socke
   set -m
   # shellcheck disable=SC2086
   "$MSB" run -q -d -n "$1" --from-snapshot "$2" -c 4 -m "$3" --root-disk 20G \
-    --net-default deny --net-rule "$rules" --tls-intercept $ports ${8:+--tls-upstream-ca-cert "$8"} ${9:+--vsock "$9:5000"} \
+    --net-default deny --net-rule "$rules" --tls-intercept $ports ${8:+--tls-upstream-ca-cert "$8"} ${9:+--vsock "$9:5000"} ${10:+-e "${10}"} \
     --secret-conf "$conf" --log-level debug --copy-file "$6:$7" -- sleep infinity >/dev/null </dev/null &
   vm_creating=$!
   set +m
@@ -133,14 +134,16 @@ vm_blocked() { # vm
 
 vm_image_exists() { "$MSB" snap ls "$1" >/dev/null 2>&1; }
 
-# Makes the image: a VM from Node's own, the recipe run in it, a snapshot of that.
+# Makes an image: a VM from Node's own, or from another image of ours, the recipe run in it,
+# a snapshot of that.
 # With a root certificate (vm_create's), msb is in between here too, so that npm in the
 # VM needs to know of msb only.
-vm_image_build() { # image recipe root
+vm_image_build() { # image recipe root from
   local vm="$1-build" rc=0
-  [ -z "$3" ] || "$MSB" pull -q --ca-certs "$3" "$BOX_BASE_IMAGE" >/dev/null || return 1
-  "$MSB" run -q -d -n "$vm" --replace -c 4 -m 4G ${3:+--tls-intercept --tls-upstream-ca-cert "$3"} "$BOX_BASE_IMAGE" --copy-file "$2:/recipe.sh" -- sleep 3600 >/dev/null || return 1
-  { "$MSB" exec --no-tty --no-stdin "$vm" -- bash /recipe.sh && "$MSB" stop -q "$vm" >/dev/null &&
+  [ -z "$3" ] || [ -n "${4:-}" ] || "$MSB" pull -q --ca-certs "$3" "$BOX_BASE_IMAGE" >/dev/null || return 1
+  if [ -n "${4:-}" ]; then set -- "$1" "$2" "$3" --from-snapshot "$4" --root-disk 8G; else set -- "$1" "$2" "$3" "$BOX_BASE_IMAGE"; fi
+  "$MSB" run -q -d -n "$vm" --replace -c 4 -m 4G ${3:+--tls-intercept --tls-upstream-ca-cert "$3"} "${@:4}" --copy-file "$2:/${2##*/}" -- sleep 3600 >/dev/null || return 1
+  { "$MSB" exec --no-tty --no-stdin "$vm" -- bash "/${2##*/}" && "$MSB" stop -q "$vm" >/dev/null &&
     "$MSB" snap create -q "$1" --sandbox "$vm" --name ready >/dev/null; } || rc=1
   "$MSB" stop -q "$vm" >/dev/null 2>&1; "$MSB" rm -q "$vm" >/dev/null 2>&1
   return $rc

@@ -9,7 +9,7 @@
 # test/box.sh [GROUP]: the groups run at once, each in a temporary HOME of its own.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-groups="in gateway settings refused out back limits run program overlap rm keeps-work keeps-saves keeps-short"
+groups="in gateway settings refused out back limits browsers run program overlap rm keeps-work keeps-saves keeps-short"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; trap 'rm -rf "$logs"' EXIT; pids=""; failed=0
   for g in $groups; do "$0" "$g" > "$logs/$g" 2>&1 & pids="$pids $!"; done
@@ -64,7 +64,7 @@ case "$1" in
   stop) echo Stopped > "$vm/${!#}/state" ;;
   rm) rm -rf "${vm:?}/${!#}" ;;
   ls) for d in "$vm"/*/; do [ ! -d "$d" ] || printf '{"name":"%s","status":"%s"}\n' "$(basename "$d")" "$(cat "$d/state")"; done | jq -s . ;;
-  snap) case "$2" in ls) printf '[{"name":"x"}]\n' ;; *) ;; esac ;;
+  snap) case "$2" in ls) cat "$FAKE/snaps" 2>/dev/null || printf '[{"name":"x"}]\n' ;; *) ;; esac ;;
   exec)
     shift; while [ $# -gt 0 ]; do case "$1" in -u | -w | -e) shift 2 ;; -*) shift ;; *) break ;; esac; done
     name="$1"; shift; [ "$1" = -- ] && shift
@@ -342,6 +342,50 @@ fresh; echo 17179869184 > "$FAKE/memsize"; new_box claude; echo Running > "$FAKE
 run claude; is "one at a time on a 16 GB Mac" "$rc $(grep -c '^<run>' "$FAKE/calls")" "1 1"
 has "and it names the one running" "$out" "$id"
 echo 34359738368 > "$FAKE/memsize"; run claude; is "more on a bigger one" "$rc" 0
+;;
+browsers) # --- With browsers, for who asks
+images() { grep "^<$1>" "$FAKE/calls" | grep -oE 'box-(image|browsers)-[0-9a-f]+' | sed 's/-[0-9a-f]*$//' | xargs; }
+version="$(sed -n 's/^playwright=//p' "$root/.bin/lib/box-browsers.sh")"
+has "their version is named" "$version" "."
+is "  and in that place only" "$(grep -rlF "$version" "$root/.bin/box" "$root/.bin/lib" "$root/.agents/skills/dotfiles")" "$root/.bin/lib/box-browsers.sh"
+printf '#!/bin/sh\necho "$@" >> "$FAKE/certutil"\n' > "$tmp/bin/certutil"; chmod +x "$tmp/bin/certutil"; : > "$FAKE/certutil"
+echo "snap ls box-browsers" > "$tmp/none"
+fresh; cp "$tmp/none" "$FAKE/fail"; new_box claude hi
+is "without --browsers: the plain image, and nothing of them" "$rc $(images run) $(grep -c PLAYWRIGHT "$FAKE/calls") $(wc -l < "$FAKE/certutil" | tr -d ' ') $(grep -ci playwright <<< "$out")" "0 box-image 0 0 0"
+for words in "claude --browsers" "pi --memory 8G --browsers"; do
+  fresh; new_box $words "fix it" --model m
+  is "$words: the image with them" "$rc $(images run)" "0 box-browsers"
+  is "  and whatever runs in it finds them" "$(arg_after -e)" "PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-$version"
+  has "  the agent gets its own words only" "$(cat "$FAKE/agent")" "--session-id $id fix it --model m"
+  is "  the network list is as without them" "$(arg_after --net-rule | grep -c playwright)" 0
+done
+is "Chromium is told of the box's certificate" "$(grep -c -- '-A -t C,, -n box -i /.msb/tls/ca.pem' "$FAKE/certutil")" 2
+fresh; run run --browsers -- cat a.txt; is "box run too" "$rc $(images run) $(grep -v '^box:' <<< "$out" | xargs)" "0 box-browsers one two"
+for words in "claude --browsers hi" "run --browsers -- true"; do
+  fresh; cp "$tmp/none" "$FAKE/fail"; run $words; has "no image with them yet is said: ${words%% *}" "$out" "box image --browsers"
+  is "  and nothing is started" "$(grep -c '^<run>' "$FAKE/calls")" 0
+done
+other() { # file, line in it: a repo with that lockfile, in a folder of its own
+  fresh; mkdir -p "$repo/apps/web"; echo "$2" > "$repo/apps/web/$1"; git -C "$repo" add .; git -C "$repo" commit -qm lock; run run --browsers -- true
+}
+while IFS=$'\t' read -r file line; do
+  other "$file" "${line//VERSION/1.2.3}"; is "a repo with another Playwright is told: $file" "$rc $(grep -c "has Playwright 1.2.3, and the box has the browsers of $version" <<< "$out")" "0 1"
+  other "$file" "${line//VERSION/$version}"; is "  and with this one isn't" "$rc $(grep -c 'has Playwright' <<< "$out")" "0 0"
+done <<'LOCKS'
+package-lock.json	"resolved": "https://registry.npmjs.org/playwright-core/-/playwright-core-VERSION.tgz",
+pnpm-lock.yaml	  playwright-core@VERSION:
+yarn.lock	  resolution: "playwright-core@npm:VERSION"
+bun.lock	    "playwright-core": ["playwright-core@VERSION", "", {}, "sha512-x"],
+LOCKS
+other package-lock.json 'playwright-core-1.70.0-beta-2.tgz'; has "a beta's whole version" "$out" "has Playwright 1.70.0-beta-2,"
+(cd "$repo/apps/web" && "$box" run --browsers -- true) > "$tmp/sub" 2>&1; has "from a folder further down too" "$(cat "$tmp/sub")" "has Playwright 1.70.0-beta-2,"
+fresh; run image --browsers; is "box image --browsers makes nothing that is there" "$rc $(grep -c '^<run>' "$FAKE/calls")" "0 0"
+cp "$tmp/none" "$FAKE/fail"; run image; is "box image alone doesn't make it" "$rc $(grep -c '^<run>' "$FAKE/calls")" "0 0"
+: > "$FAKE/calls"; run image --browsers; is "with --browsers it is made from the plain one" "$rc $(grep '^<run>' "$FAKE/calls" | grep -oE '<box-browsers-[0-9a-f]+-build>|<--from-snapshot><box-image-' | xargs | sed -E 's/[0-9a-f]{12}/X/')" "0 <box-browsers-X-build> <--from-snapshot><box-image-"
+echo "snap ls box-" > "$FAKE/fail"; : > "$FAKE/calls"; run image --browsers; is "both, where there is none" "$rc $(grep -oE '^<snap><create><-q><box-(image|browsers)' "$FAKE/calls" | sed 's/.*<//' | xargs)" "0 box-image box-browsers"
+echo '[{"name":"box-image-0"},{"name":"box-browsers-0"},{"name":"mine"}]' > "$FAKE/snaps"; : > "$FAKE/calls"; run image
+is "a new plain image takes the old ones with it, those made from it first" "$(sed -nE 's/^<snap><rm>.*<([^<>]+)>$/\1/p' "$FAKE/calls" | xargs)" "box-browsers-0 box-image-0"
+run image --browser; is "another word is refused" "$rc" 1
 ;;
 run) # --- One command, in a VM that is then deleted
 left() { ls "$FAKE/vm" 2>/dev/null; ls -d "${TMPDIR:-/tmp}"/box-run.* 2>/dev/null; } # VMs, and this test's folders

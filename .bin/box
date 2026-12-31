@@ -10,10 +10,13 @@
 #   box pull ID                           its commits, into the branch box/ID here; checks out nothing
 #   box conversation ID [-n LINES]        its agent's conversation, as the agent keeps it (JSON lines)
 #   box rm ID                             delete it, once its commits and conversation are saved
-#   box image                             make the image boxes start from (once, and when it changed)
+#   box image [--browsers]                make the image boxes start from (once, and when it changed);
+#                                         with --browsers, the one for such boxes too
 #
 # box's options come before all else:
 #   --memory 8G       4G without it
+#   --browsers        with Playwright's Chromium and WebKit, for pages without 3D (some 2.4 GB more
+#                     of image; their version: lib/box-browsers.sh)
 #   --socket PATH     one Unix socket of this Mac, which is /run/box.sock inside; nothing else
 #                     of the Mac is. A box keeps it: PATH has to be there again when it is resumed.
 #   --role reviewer   (claude, pi) what the gateway lets it use; implementer without it
@@ -54,6 +57,8 @@ lib="$(dirname "$(readlink -f "$0")")/lib"
 boxes="${XDG_STATE_HOME:-$HOME/.local/state}/box"
 BOX_BASE_IMAGE=node:24-trixie-slim
 image="box-image-$({ echo "$BOX_BASE_IMAGE"; cat "$lib/box-image.sh"; } | shasum -a 256 | cut -c1-12)"
+browsers_image="box-browsers-$({ echo "$image"; cat "$lib/box-browsers.sh"; } | shasum -a 256 | cut -c1-12)"
+playwright="$(sed -n 's/^playwright=//p' "$lib/box-browsers.sh")"
 
 # What is known of a box is a file each in its folder: agent, repo, branch, base.
 known() { cat "$boxes/$id/$1"; }
@@ -258,14 +263,34 @@ tell_tools() { # claude|pi branch
     sh "$1" "$mcp_url" "box/$id $2"
 }
 
-# Reads box's own options, which come first. Sets memory socket given_id commit role asked
+# For --browsers, before there is a VM. Says when the repo's Playwright is another, by any
+# lockfile: npm, pnpm, yarn and bun all have its name and version together.
+with_browsers() { # commit
+  local others
+  image="$browsers_image" environment="PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-$playwright"
+  others="$(git grep -hoE 'playwright-core(-|@|@npm:)[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?' "$1" -- \
+    ':(top,glob)**/package-lock.json' ':(top,glob)**/npm-shrinkwrap.json' ':(top,glob)**/pnpm-lock.yaml' \
+    ':(top,glob)**/yarn.lock' ':(top,glob)**/bun.lock' |
+    sed -E 's/^playwright-core(-|@npm:|@)//; s/\.tgz$//' | sort -u | grep -vxF "$playwright" | awk '{ printf "%s%s", s, $0; s = ", " }')" || true
+  [ -z "$others" ] || say "this repo has Playwright $others, and the box has the browsers of $playwright, which another version mostly doesn't find. In the box: npm install --no-save playwright@$playwright (or @playwright/test@$playwright)"
+}
+# WebKit believes the certificate msb looks into HTTPS with, as all else does; Chromium has a
+# list of its own. Here and not in the image, as the certificate is this Mac's and can change.
+tell_browsers() {
+  # shellcheck disable=SC2016
+  vm_run "$vm" sh -euc 'd="$HOME/.pki/nssdb"; mkdir -p "$d"; certutil -d "sql:$d" -N --empty-password
+    certutil -d "sql:$d" -A -t C,, -n box -i /.msb/tls/ca.pem'
+}
+
+# Reads box's own options, which come first. Sets memory socket given_id commit role browsers asked
 # (whether it was given a role), and used: how many words they were.
 own_options() { # claude|pi|run words...
   local kind="$1" name value n; shift
-  memory=4G socket="" given_id="" commit="" role=implementer asked="" used=0
+  memory=4G socket="" given_id="" commit="" role=implementer browsers="" asked="" used=0
   while :; do
     name="${1:-}"
     case "$name" in
+      --browsers) browsers=1; shift; used=$((used + 1)); continue ;;
       --memory=* | --socket=* | --id=* | --commit=* | --role=*) value="${name#*=}" name="${name%%=*}" n=1 ;;
       --memory | --socket | --id | --commit | --role) value="${2:-}" n=2; [ $# -ge 2 ] || die "$name takes a value" ;;
       *) break ;;
@@ -290,13 +315,14 @@ own_options() { # claude|pi|run words...
 
 new() { # claude|pi words...
   local mcp_url mcp_site mcp_host kind="$1" repo branch base dirty reach logins url model registry registry_login more proxy_root is late; shift
-  local memory socket given_id commit role asked used
+  local memory socket given_id commit role browsers environment="" asked used
   own_options "$kind" "$@"; shift "$used"
   one_message "$@"
   repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git repo"
   branch="$(git symbolic-ref --quiet --short HEAD)" || die "no branch is checked out here"
   base="$(git rev-parse --verify --quiet HEAD)" || die "$branch has no commits"
   settings_for "$kind"
+  [ -z "$browsers" ] || with_browsers "$base"
   mcp_where
   if role_in_box "$role"; then
     # One elsewhere may be on a private address: that one name and port, and nothing else there.
@@ -306,7 +332,7 @@ new() { # claude|pi words...
   elif [ -n "$asked" ]; then die "no role $role for a box on this Mac (mcp-gateway status)"
   else role="" && say "no mcp-gateway on this Mac, so no web search or other tools in the box (mcp-gateway setup)"; fi
   vm_ready
-  vm_image_exists "$image" || die "no image yet, or it changed: box image"
+  vm_image_exists "$image" || die "no image yet, or it changed: box image${browsers:+ --browsers}"
   one_at_a_time
   dirty="$(git status --porcelain | wc -l | tr -d ' ')"
   [ "$dirty" = 0 ] || say "$dirty uncommitted change$([ "$dirty" = 1 ] || echo s) here stay behind: the box gets what is committed on $branch"
@@ -331,7 +357,7 @@ new() { # claude|pi words...
   [ -z "$socket" ] || echo "$socket" > "$folder/socket"
   echo "$kind" > "$folder/agent"
   made=1
-  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" 9>&- ||
+  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" 9>&- ||
     die "the VM didn't start$(login_hint "$logins")"
   # An ordinary clone. Its origin is a path that isn't there, whose name says why.
   # shellcheck disable=SC2016
@@ -342,6 +368,7 @@ new() { # claude|pi words...
     sh "$branch" "box/$id" "$(git config user.name || echo box)" "$(git config user.email || echo box@localhost)" || die "the clone in the VM failed"
   vm_drop_file "$vm" /in.bundle || true
   [ -z "$socket" ] || vm_socket "$vm" || die "the socket couldn't be put in the VM"
+  [ -z "$browsers" ] || tell_browsers || die "the browsers couldn't be set up in the VM"
   tell_agent "$kind" || die "this Mac's settings couldn't be put in the VM"
   [ -z "$role" ] || tell_tools "$kind" "$branch" || die "the box couldn't be told of the gateway"
   rm "$folder/making"
@@ -352,7 +379,7 @@ new() { # claude|pi words...
 # One command in a VM of its own. The code is the command's, or 125 where it is box that failed.
 command_in() { # words...
   local repo sha dirty reach logins url model registry registry_login more proxy_root rc=0 no
-  local memory socket given_id commit role asked used
+  local memory socket given_id commit role browsers environment="" asked used
   guard; die_code=125 code=125 vm="box-run-$$-$RANDOM"
   own_options run "$@"; shift "$used"
   case "${1:-}" in --) shift ;; -*) die "box run has no option $1. The command goes after --" ;; esac
@@ -360,8 +387,9 @@ command_in() { # words...
   repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git repo"
   sha="$(git rev-parse --verify --quiet --end-of-options "${commit:-HEAD}^{commit}")" || die "no commit ${commit:-HEAD} here"
   settings_for run
+  [ -z "$browsers" ] || with_browsers "$sha"
   vm_ready
-  vm_image_exists "$image" || die "no image yet, or it changed: box image"
+  vm_image_exists "$image" || die "no image yet, or it changed: box image${browsers:+ --browsers}"
   one_at_a_time
   if [ -z "$commit" ]; then
     dirty="$(git status --porcelain | wc -l | tr -d ' ')"
@@ -376,7 +404,7 @@ command_in() { # words...
     die "couldn't pack $sha"
   chmod 644 "$pack/bundle"
   made=1
-  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" ||
+  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" ||
     die "the VM didn't start$([ -z "$logins" ] || login_hint "$logins")"
   # shellcheck disable=SC2016
   vm_run "$vm" sh -euc 'git init -q /work/repo; cd /work/repo
@@ -385,6 +413,7 @@ command_in() { # words...
     sh "$sha" "$(git config user.name || echo box)" "$(git config user.email || echo box@localhost)" || die "the clone in the VM failed"
   vm_drop_file "$vm" /in.bundle || true
   [ -z "$socket" ] || vm_socket "$vm" || die "the socket couldn't be put in the VM"
+  [ -z "$browsers" ] || tell_browsers || die "the browsers couldn't be set up in the VM"
   tell_agent run || die "this Mac's settings couldn't be put in the VM"
 
   # In the background: bash acts on a signal during `wait`, but only after a command in
@@ -506,6 +535,28 @@ remove() {
   say "$id is deleted. Saved in $dir"
 }
 
+images() { # [--browsers]
+  local made=""
+  case "$*" in "" | --browsers) ;; *) die "box image takes --browsers only" ;; esac
+  settings_for claude # for proxy_root
+  vm_ready
+  if ! vm_image_exists "$image"; then
+    one_at_a_time; made=1
+    say "making the image, a minute or so"; vm_image_build "$image" "$lib/box-image.sh" "$proxy_root" || die "the image wasn't made"
+    # Those with browsers first: made from an older plain one, no box can use them now, and msb
+    # refuses to delete an image that another was made from.
+    vm_images_drop box-browsers- "$browsers_image"
+    vm_images_drop box-image- "$image"
+  fi
+  if [ -n "${1:-}" ] && ! vm_image_exists "$browsers_image"; then
+    one_at_a_time; made=1
+    say "making the one with browsers, two minutes or so"
+    vm_image_build "$browsers_image" "$lib/box-browsers.sh" "$proxy_root" "$image" || die "the image with browsers wasn't made"
+    vm_images_drop box-browsers- "$browsers_image"
+  fi
+  [ -n "$made" ] || say "the image is up to date"
+}
+
 # A function, and `exit` on the line that calls it: bash reads a script as it goes, and
 # this file may be changed (a pull) while a box is open.
 main() {
@@ -518,14 +569,7 @@ main() {
     conversation) vm_ready; find_box "${1:-}"; shift; hold; conversation "$@" ;;
     pull) vm_ready; find_box "${1:-}"; hold; pull ;;
     rm) vm_ready; find_box "${1:-}"; hold; remove ;;
-    image)
-      settings_for claude # for proxy_root
-      vm_ready
-      if vm_image_exists "$image"; then say "the image is up to date"; exit; fi
-      one_at_a_time
-      say "making the image, a minute or so"; vm_image_build "$image" "$lib/box-image.sh" "$proxy_root" || die "the image wasn't made"
-      vm_images_drop box-image- "$image"
-      ;;
+    image) images "$@" ;;
     *) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; [ -n "$cmd" ] && exit 2 || exit 0 ;;
   esac
 }

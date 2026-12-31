@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test/box-vm.sh: what test/box.sh can't show with its fake msb: real VMs, some ten
-# seconds. Needs the image (`box image`) and the network, and stores a made-up login in the
+# seconds. Needs both images (`box image --browsers`) and the network, and stores a made-up login in the
 # keychain for its time, box/test-npm. Boxes of yours are left alone: its state, settings
 # and socket are in a temporary folder. The one agent it starts has the made-up login and an
 # echo server for its model, so no model is paid for.
@@ -8,7 +8,7 @@
 # test/box-vm.sh [GROUP]: the groups run at once, but one by one on a Mac with 16 GB.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)" msb="$HOME/.microsandbox/bin/msb"
-groups="command login socket interrupted making killed"
+groups="command browsers login socket interrupted making killed"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; pids=""; failed=0
   trap 'rm -rf "$logs"; "$msb" secret remove box/test-npm >/dev/null 2>&1' EXIT
@@ -67,6 +67,45 @@ run -- sh -c 'kill -9 $$'; is "a killed command has the usual code" "$rc" 137
 run -- no-such-command; is "one that isn't there too" "$rc" 127
 is "no VM is left" "$("$msb" ls --format json | jq -r '.[].name | select(startswith("box-run-"))' | while read -r n; do p="${n#box-run-}"; kill -0 "${p%%-*}" 2>/dev/null || echo "$n"; done)" ""
 is "nothing new in the repo" "$(git for-each-ref)$(git status --porcelain)" "$refs M a.txt"
+;;
+browsers) # --- Playwright's two, as the agent's user, and what they reach
+cat > page.html <<'H'
+<!doctype html><title>page</title><h1>The repo's own page</h1><button onclick="this.textContent = 'clicked'">not yet</button>
+H
+cat > look.mjs <<'JS'
+import { createServer } from "node:http"
+import { readFileSync } from "node:fs"
+const { chromium, webkit } = (await import("/usr/local/lib/node_modules/playwright/index.mjs")).default
+const server = createServer((_, a) => a.setHeader("content-type", "text/html").end(readFileSync("page.html"))).listen(0)
+await new Promise((ready) => server.once("listening", ready))
+for (const type of [chromium, webkit]) {
+  const browser = await type.launch(), page = await browser.newPage()
+  // For a bare address msb answers in the site's place, and WebKit shows that as a page.
+  const goes = (url) => page.goto(url, { timeout: 10000 }).then(async (a) => (await a.text()).includes('"network_policy_denied"') ? "refused" : a.status(), () => "refused")
+  await page.goto(`http://localhost:${server.address().port}/`); await page.click("button")
+  const picture = await page.screenshot()
+  console.log(type.name(), await page.textContent("button"), picture.subarray(1, 4).toString(), picture.length > 2000,
+    await goes("https://registry.npmjs.org/left-pad/1.3.0"), await goes("https://example.com/"), await goes("https://1.1.1.1/"))
+  await browser.close()
+}
+process.exit()
+JS
+git add page.html look.mjs; git commit -qm page
+both="chromium clicked PNG true 200 refused refused
+webkit clicked PNG true 200 refused refused"
+run --browsers -- sh -c 'whoami; node look.mjs'
+is "a page of the repo's opens in both, is clicked and leaves a picture; only what the box may is reached" "$rc $out" "0 node
+$both"
+run --browsers -- sh -c 'mkdir /tmp/old; cd /tmp/old; npm install --silent playwright@1.63.0; node -e "require(\"playwright\").chromium.launch().catch((e) => console.log(e.message))"'
+is "another Playwright's error names the one that is here" "$(grep -c "doesn't exist at /opt/playwright-$(sed -n 's/^playwright=//p' "$root/.bin/lib/box-browsers.sh")/" <<< "$out")" 1
+run -- sh -c 'command -v playwright certutil; ls -d /opt/playwright*; find / -xdev -iname "*chrom*shell*" -o -xdev -iname "*webkit*"; echo "none $PLAYWRIGHT_BROWSERS_PATH"' 2>/dev/null
+is "a box made without them has none" "$out" "none "
+# A kept box, stopped and started again. Its agent has the made-up login and no real model.
+echo '{ "claude": { "address": "https://postman-echo.com", "variable": "ANTHROPIC_API_KEY", "headers": ["x-api-key"], "login": "box/test-npm" } }' > "$tmp/config/box/settings.json"
+id="$(uuidgen | tr 'A-Z' 'a-z')"; "$box" claude --browsers --id "$id" -p hi >/dev/null 2>&1 </dev/null
+"$msb" start -q "box-$id" >/dev/null
+is "a box that is started again still has them" "$("$msb" exec --no-tty --no-stdin -u node -w /work/repo -e HOME=/home/node "box-$id" -- node look.mjs 2>&1)" "$both"
+"$msb" rm -q -f "box-$id" >/dev/null
 ;;
 login) # --- No model's login, and no real one for the registry
 fake="$(cat "$BOX_TEST_LOGIN")"
