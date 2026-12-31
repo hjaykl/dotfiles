@@ -10,8 +10,11 @@ be looking at a different tab.
 - Use the `rex` CLI for tabs, panes and other terminals (the `rex` skill has
   the guide).
 - Slow commands I may want to watch (builds, test suites, servers): run them
-  in a background tab, `rex run -s "$REX_BLOCK" --focus=false --label <name> -- <cmd>`,
+  in a background tab with a name that says what it is,
+  `rex window new "<name>" -s "$REX_BLOCK" --focus=false --keep-open --json -- <cmd>`,
   then `rex wait <block>` (in a background shell) and `rex capture -b <block> --trim`.
+  Once you've read the result, close it (`rex window close <window_id>`), unless
+  I'm meant to watch it. (`rex run --label` names only the pane, not the tab.)
 - Don't move my view: pass `--focus=false`, and switch tabs only when I ask.
 - Never stop Rex or restart its server, and only close tabs and blocks you
   opened.

@@ -100,7 +100,7 @@ Run the whole thing after pulling on another machine, or after adding a tool or 
 | npm globals | `./install-npm.sh` |
 | Everything, e.g. after a pull | `./install.sh` |
 
-It takes a few minutes and prints `==> …` per step. Run it in a background Rex tab so Jacob can watch: `rex run -s "$REX_BLOCK" --focus=false --label install -c ~/.dotfiles -- ./install.sh`, then `rex wait` / `rex capture`. Read the output for failures. Some steps only warn: Rex not installed, Gitea variables missing.
+It takes a few minutes and prints `==> …` per step. Run it in a background Rex tab so Jacob can watch: `rex window new "install" -s "$REX_BLOCK" --focus=false --keep-open --json -c ~/.dotfiles -- ./install.sh`, then `rex wait` / `rex capture`. Read the output for failures, then close the tab. Some steps only warn: Rex not installed, Gitea variables missing.
 
 ## Handing it to another agent
 

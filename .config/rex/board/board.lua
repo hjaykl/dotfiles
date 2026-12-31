@@ -153,10 +153,10 @@ rex.action{
       if err ~= nil then error("could not make the Rex session " .. session .. ": " .. tostring(err), 0) end
     end
     -- Open the tab with the `rex` command itself, which can reach any session:
-    --   rex run -s board --label board-dispatcher --focus=false --keep-open -- rex do dispatcher.lua switched=true settings=…
+    --   rex window new board-dispatcher -s board --focus=false --keep-open -- rex do dispatcher.lua switched=true settings=…
     -- `switched=true` tells the script it was started by this switch, so it closes its own tab
     -- when it is switched off.
-    local argv = { REX, "run", "-s", session, "--label", TAB, "--focus=false", "--keep-open", "-c", HERE,
+    local argv = { REX, "window", "new", TAB, "-s", session, "--focus=false", "--keep-open", "-c", HERE,
       "--", "rex", "do", HERE .. "/dispatcher.lua", "switched=true", "settings=" .. lib.settings_path }
     local r, err = rex.exec(argv, { timeout = 15 })
     if r == nil then error("could not run rex: " .. tostring(err), 0) end
