@@ -142,13 +142,15 @@ if [ "$(uname -m)" = arm64 ] && [ "$("$HOME/.microsandbox/bin/msb" --version 2>/
 fi
 
 # --- agentgateway (mcp-gateway: one address for every agent's MCP tools) ---
+# On a Mac that uses a gateway elsewhere ("gateway" in ~/.config/mcp-gateway/local.json)
+# the setup only makes this Mac's keys and tells the agents; it needs no search key.
 # Linux's program, as it runs in a small VM of msb's. Pinned, with its checksum here. The
 # setup makes a key for each role, starts it at each login and adds it to Claude Code and
 # pi as "tools". It needs the search server's key once, and says so until it has it:
 #   printenv KAGI_API_KEY | tr -d '\n' | ~/.microsandbox/bin/msb secret set --value-stdin mcp/kagi
 # After a new msb, that again, and `rm ~/.local/state/mcp-gateway/hashes` for new role keys.
-AGENTGATEWAY_VERSION=1.9.0
-AGENTGATEWAY_SHA256=7eeb2ae5cd373e01a01decff8372191011cecbde9134b63325a43246b6a42a8a
+# shellcheck source=.bin/lib/mcp-gateway-env.sh
+. "$DOTFILES_DIR/.bin/lib/mcp-gateway-env.sh" # its version and checksum
 if [ "$(uname -m)" = arm64 ]; then
   agw="$HOME/.local/share/mcp-gateway/agentgateway"
   if ! echo "$AGENTGATEWAY_SHA256  $agw" | shasum -a 256 -c - >/dev/null 2>&1; then

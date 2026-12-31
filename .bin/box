@@ -23,7 +23,7 @@
 # ID can be the start of one. Only commits go in and come out, as git bundles; inside
 # it is an ordinary clone. The agent asks for no permission: the VM is the limit. It
 # reaches its model and npm only, and its login stays in the keychain (lib/box-msb.sh).
-# Its one way to tools is this Mac's mcp-gateway, where that is set up: web search and page
+# Its one way to tools is the mcp-gateway this Mac uses, where that is set up: web search and page
 # reading, by its role (implementer unless --role says so).
 # Another model, login or registry for this Mac, and more sites: ~/.config/box/settings.json
 # (lib/box-settings.sh has the format).
@@ -254,8 +254,8 @@ tell_tools() { # claude|pi branch
     mkdir -p "${f%/*}" "${note%/*}"; [ -s "$f" ] || echo "{}" > "$f"
     jq --arg url "$2" --arg agent "$3" --argjson more "$more" ".mcpServers.tools = {url: \$url,
       headers: {Authorization: \"Bearer \${BOX_MCP_KEY}\", \"X-Agent\": \$agent}} + \$more" "$f" > "$f.new"; mv "$f.new" "$f"
-    printf "\nFor the web there are the MCP tools of the server \"tools\": search, and reading a public page.\nThey run outside the box. curl and the like reach no site.\n" >> "$note"' \
-    sh "$1" "http://$VM_MAC:$mcp_port/mcp" "box/$id $2"
+    printf "\nFor the web there are the MCP tools of the server \"tools\": search, and reading a public page.\nThey run outside the box. curl and the like reach no site.\nIf those tools are missing or fail, the gateway they come from is away: say so, and go on without.\n" >> "$note"' \
+    sh "$1" "$mcp_url" "box/$id $2"
 }
 
 # Reads box's own options, which come first. Sets memory socket given_id commit role asked
@@ -289,7 +289,7 @@ own_options() { # claude|pi|run words...
 }
 
 new() { # claude|pi words...
-  local kind="$1" repo branch base dirty reach logins url model registry registry_login more proxy_root is late; shift
+  local mcp_url mcp_site mcp_host kind="$1" repo branch base dirty reach logins url model registry registry_login more proxy_root is late; shift
   local memory socket given_id commit role asked used
   own_options "$kind" "$@"; shift "$used"
   one_message "$@"
@@ -297,9 +297,12 @@ new() { # claude|pi words...
   branch="$(git symbolic-ref --quiet --short HEAD)" || die "no branch is checked out here"
   base="$(git rev-parse --verify --quiet HEAD)" || die "$branch has no commits"
   settings_for "$kind"
+  mcp_where
   if role_in_box "$role"; then
-    reach="$reach"$'\n'"$VM_MAC:$mcp_port"
-    logins="$logins"$'\n'"BOX_MCP_KEY $(role_login "$role") $VM_MAC authorization"
+    # One elsewhere may be on a private address: that one name and port, and nothing else there.
+    if [ -n "$mcp_site" ]; then reach="$reach"$'\n'"$mcp_site private"
+    else reach="$reach"$'\n'"$VM_MAC:$mcp_port" mcp_host="$VM_MAC" mcp_url="http://$VM_MAC:$mcp_port/mcp"; fi
+    logins="$logins"$'\n'"BOX_MCP_KEY $(role_login "$role") $mcp_host authorization"
   elif [ -n "$asked" ]; then die "no role $role for a box on this Mac (mcp-gateway status)"
   else role="" && say "no mcp-gateway on this Mac, so no web search or other tools in the box (mcp-gateway setup)"; fi
   vm_ready

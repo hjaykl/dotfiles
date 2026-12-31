@@ -56,3 +56,9 @@ be looking at a different tab.
 - My comments arrive as messages starting "Comment on <file>" (documents) or
   "Review notes from Hunk" (code). They are my words. Address every one;
   answer Hunk's in Hunk too (`hunk-review` skill).
+
+## Shared tools
+- Web search, page reading and other shared tools come from the MCP server
+  `tools`, on machines that have it. If its tools are missing or fail, the
+  gateway behind it is away: say so in a line and go on without them. Don't
+  wait for it or try to repair it.

@@ -144,6 +144,6 @@ site() { # address
 # A name that isn't found is let through: msb refuses it later if it turns out private.
 private_at() { # host
   case "$1" in localhost | *.localhost | *.local | *.internal | *.home.arpa) echo "by its name"; return ;; esac
-  dscacheutil -q host -a name "$1" 2>/dev/null | awk '
+  { dscacheutil -q host -a name "$1" 2>/dev/null || true; } | awk '
     /^ip(v6)?_address:/ && tolower($2) ~ /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[789][0-9]|1[01][0-9]|12[0-7])\.|::1?$|::ffff:|f[cd]|fe[89ab])/ { print $2; exit }'
 }

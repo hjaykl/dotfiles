@@ -277,6 +277,14 @@ is "pi too, in another role" "$rc $(jq -r '.mcpServers.tools | .url, .exposure' 
 fresh; with; echo '{"private":["api.anthropic.com:443"]}' | settings; run claude hi
 has "beside a private site it comes before what is denied" "$(arg_after --net-rule)" "allow@host:tcp:17760,allow@api.anthropic.com:tcp:443,deny@private"
 rm "$HOME/.config/box/settings.json"
+# One on another machine, at home and so on a private address.
+elsewhere() { mkdir -p "$HOME/.config/mcp-gateway"; echo '{"gateway":"https://mcp.example.com/mcp"}' > "$HOME/.config/mcp-gateway/local.json"; }
+fresh; with; elsewhere; run claude hi; box_id
+is "a gateway elsewhere: that name and port, and nothing else that is private" "$rc $(arg_after --net-rule)" "0 allow@mcp.example.com:tcp:443,deny@private,deny@100.64.0.0/10,deny@link-local,deny@loopback,deny@meta,allow@api.anthropic.com:tcp:443,allow@registry.npmjs.org:tcp:443"
+has "  the role's key goes there only, and over https only" "$(logins)" "BOX_MCP_KEY: value: store: mcp-role/implementer allow: [mcp.example.com] substitution: headers: true header_fields: [authorization] "
+is "  and nothing over plain http" "$(grep -c require_tls_identity "$FAKE/secret-conf")" 0
+is "  and claude is told its address" "$(jq -r '.mcpServers.tools | .url, .headers.Authorization' "$g/home/node/.claude.json" | xargs)" 'https://mcp.example.com/mcp Bearer ${BOX_MCP_KEY}'
+rm "$HOME/.config/mcp-gateway/local.json"
 for r in lead nobody; do fresh; with; run claude --role $r hi; is "a role that is no box's is refused: $r" "$rc $(grep -c '^<run>' "$FAKE/calls")" "1 0"; done
 ;;
 out) # --- Code out

@@ -5,6 +5,7 @@
 #   mcp-gateway status     whether it answers, and what each role may use
 #   mcp-gateway log [N]    the last calls: when, role, agent, tool, allowed or not (never the answers)
 #   mcp-gateway serve      run it here (launchd does; a change to the list restarts the VM)
+#   mcp-gateway hashes NAME   this Mac's callers, for a gateway elsewhere to let in as NAME's
 #   mcp-gateway header     what an agent outside a box sends: "Bearer KEY" (--json: as Claude asks for it)
 #
 # THE LIST is ~/.config/mcp-gateway/servers.json, in the dotfiles, so for every machine.
@@ -15,6 +16,11 @@
 #     header  the one its key goes in, bare (left out: Authorization, after "Bearer ")
 #     pages   { tool: argument }: the tools that read a page, and which argument is its address.
 #             One on this Mac or its network is refused.
+#   gateway: in local.json only: the address of one on another machine, which this one's
+#     agents use. Then nothing runs here, and setup makes this Mac's keys and tells the agents.
+#     Taken out again, setup starts this Mac's own.
+#   near: ["home.example.com"], in local.json: names of a home network that look public. A
+#     page on one, or on a name under it, is refused as well.
 #   roles: NAME: { box, may: { server: [tools] } }, or "*" for all of a server's tools
 # A tool's name for an agent is SERVER_TOOL. What isn't in the list is refused.
 #
@@ -25,6 +31,12 @@
 # read the keys of the roles outside a box, change the list, the rules and the log, and have
 # msb send a stored key to an address of its choosing. X-Agent, in the log, is what the
 # caller says of itself: a label, not proof.
+#
+# ON A HOME SERVER it runs without msb, in a container that has no way out but to the
+# servers (that server's own repo has the container). From this same file and list:
+#   mcp-gateway config CALLERS   checks the list and writes what a start needs. CALLERS is a
+#                     file of "MACHINE ROLE HASH" lines (`hashes`): who is let in. A line out, a caller out.
+#   mcp-gateway serve --here     runs what that wrote. A server's key is in LOGIN_ and its NAME.
 #
 # State: ~/.local/state/mcp-gateway (calls.log, gateway.log). Tests: test/mcp-gateway.sh.
 set -euo pipefail
@@ -41,7 +53,8 @@ lib="$(dirname "$(readlink -f "$0")")/lib"
 . "$lib/mcp-gateway-env.sh"
 AGENTGATEWAY="${MCP_GATEWAY_BIN:-$HOME/.local/share/mcp-gateway/agentgateway}" # Linux's, pinned in install.sh
 image=node:24-trixie-slim # any with a C library will do: this one, box has already
-conf="${XDG_CONFIG_HOME:-$HOME/.config}/mcp-gateway"
+conf="$mcp_conf"
+logs="${MCP_GATEWAY_LOGS:-$state}"
 label="${MCP_GATEWAY_LABEL:-dev.dotfiles.mcp-gateway}"
 vm="$label"; vm="${vm##*.}"
 
@@ -56,11 +69,13 @@ list() {
     def like($where; $re): if type == "string" and test("\\A(" + $re + ")\\z") then . else wrong("\($where) is missing or not usable: \(tojson)") end;
     def name($what): like($what; "[a-z][a-z0-9-]*");
     def tool($where): like($where; "[A-Za-z0-9_.-]+");
-    .[0] * (.[1] // {}) | only("the list"; ["servers", "roles"])
+    (if .[0] | has("gateway") or has("near") then wrong("gateway and near belong in local.json") else . end)
+    | .[0] * (.[1] // {}) | only("the list"; ["servers", "roles", "gateway", "near"])
     | (.servers // {} | to_entries | map(select(.value == null).key)) as $off
     | .servers = (.servers // {} | with_entries(select(.value != null))) | .roles = (.roles // {} | with_entries(select(.value != null)))
     | (.servers | keys) as $there
-    | (.servers | to_entries[] | (.key | name("a server name")) as $s | .value | only($s; ["url", "login", "header", "pages"])
+    | (.near // [] | if type == "array" then .[] else wrong("near has to be [ … ]") end | like("near"; "([a-z0-9-]+[.])+[a-z][a-z0-9-]*") | empty),
+      (.servers | to_entries[] | (.key | name("a server name")) as $s | .value | only($s; ["url", "login", "header", "pages"])
         | (.url | like("\($s).url"; "[!-~]+")), (.login // "none" | like("\($s).login"; "[A-Za-z0-9][A-Za-z0-9._/-]*")),
           (.header // "x" | like("\($s).header"; "[A-Za-z0-9-]+")),
           (.pages // {} | to_entries[] | (.key | tool("\($s).pages")), (.value | like("\($s).pages"; "[A-Za-z_][A-Za-z0-9_]*"))) | empty),
@@ -91,10 +106,25 @@ make_keys() { # list
   done
 }
 
+# Who a file of callers lets in, checked: "MACHINE ROLE HASH" a line.
+callers() { # list file
+  local all="$1" m r h rest seen=" "
+  [ -f "$2" ] || die "no callers at $2"
+  while read -r m r h rest || [ -n "$m" ]; do
+    case "$m" in "" | \#*) continue ;; esac
+    [[ $m =~ ^[a-z0-9][a-z0-9-]*$ && $h =~ ^[0-9a-f]{64}$ && -z $rest ]] || die "$2: not MACHINE ROLE HASH: $m $r"
+    printf %s "$all" | jq -e --arg r "$r" '.roles | has($r)' >/dev/null || die "$2: $m: no role $r in the list"
+    case "$seen" in *" $h "*) die "$2: $m $r has the key of another" ;; esac
+    seen="$seen$h "; echo "$m $r $h"
+  done < "$2"
+  [ "$seen" != " " ] || die "$2 lets nobody in"
+}
+
 # Writes what a start needs: config.json (agentgateway's), sites and logins (vm_serve's).
-make_config() {
-  local all name url login header allowed="" host port path site var; all="$(list)" || exit 1
-  make_keys "$all"
+make_config() { # [callers]: without, this Mac's own
+  local all keys name url login header allowed="" host port path site var; all="$(list)" || exit 1
+  if [ $# -gt 0 ]; then keys="$(callers "$all" "$1")" || exit 1
+  else make_keys "$all"; keys="$(awk '{ print "local", $1, $3 }' "$state/hashes")"; fi
   : > "$state/sites.new"; : > "$state/logins.new"
   # shellcheck disable=SC2034
   local box_settings="$conf" # site() names it when it refuses an address
@@ -106,28 +136,30 @@ make_config() {
   done <<EOF
 $(printf %s "$all" | jq -r '.servers | to_entries[] | [.key, .value.url, .value.login // "-", .value.header // "authorization"] | @tsv')
 EOF
-  printf %s "$all" | jq --rawfile hashes "$state/hashes" --argjson port "$mcp_port" '
-    ($hashes | split("\n") | map(select(. != "") | split(" "))) as $keys
+  printf %s "$all" | jq --arg keys "$keys" --argjson port "$mcp_port" '
+    ($keys | split("\n") | map(select(. != "") | split(" "))) as $keys
     | .roles as $roles
     # A name with a dot in it whose last part is no number, and not one a home network gives out.
     | "(?i)^https?://([a-z0-9-]+[.])+[a-z][a-z0-9-]*(:[0-9]+)?([/?#].*)?$" as $public
     | "(?i)^https?://[^/?#]*[.](local|localhost|internal|lan|home|localdomain|home[.]arpa|ts[.]net)(:[0-9]+)?([/?#]|$)" as $near
+    | (.near // []) as $names
+    | "(?i)^https?://([^/?#]*[.])?(\($names | map(gsub("[.]"; "[.]")) | join("|")))(:[0-9]+)?([/?#]|$)" as $mine
     | {
       config: { adminAddr: "off", statsAddr: "off", readinessAddr: "off", logging: { format: "json" }, session: { key: "disabled" } },
       gateways: { default: { port: $port } },
-      frontendPolicies: { accessLog: { add: { role: "apiKey.role", agent: "request.headers[\"x-agent\"]" } } },
+      frontendPolicies: { accessLog: { add: { role: "apiKey.role", machine: "apiKey.machine", agent: "request.headers[\"x-agent\"]" } } },
       mcp: {
         prefixMode: "always", statefulMode: "stateless",
         policies: {
           # Without these two it serves everyone.
-          apiKey: { mode: "strict", keys: [$keys[] | select(.[0] as $r | $roles | has($r)) | { keyHash: "sha256:\(.[2])", metadata: { role: .[0] } }] },
+          apiKey: { mode: "strict", keys: [$keys[] | select(.[1] as $r | $roles | has($r)) | { keyHash: "sha256:\(.[2])", metadata: { role: .[1], machine: .[0] } }] },
           mcpAuthorization: { rules: ([$roles | to_entries[] | .key as $r | .value.may | to_entries[]
             | { allow: ("apiKey.role == \($r | tojson) && mcp.tool.target == \(.key | tojson)" + (if .value == "*" then "" else " && mcp.tool.name in \(.value | tojson)" end)) }]
             + [{ require: "has(apiKey.role)" }]) },
           # Not a rule above: those are not shown the arguments, and let the call through.
           mcpGuardrails: { processors: [.servers | to_entries[] | .key as $s | .value.pages // {} | to_entries[] | "mcp.params.arguments.\(.value)" as $a | {
             kind: "expression", methods: { "tools/call": "request" }, reject: "refused: not the address of a public page",
-            condition: "mcp.tool.target == \($s | tojson) && mcp.tool.name == \(.key | tojson) && !(has(mcp.params.arguments) && has(\($a)) && type(\($a)) == string && \($a).matches(\($public | tojson)) && !\($a).matches(\($near | tojson)))" }] }
+            condition: "mcp.tool.target == \($s | tojson) && mcp.tool.name == \(.key | tojson) && !(has(mcp.params.arguments) && has(\($a)) && type(\($a)) == string && \($a).matches(\($public | tojson)) && !\($a).matches(\($near | tojson))\(if $names != [] then " && !\($a).matches(\($mine | tojson))" else "" end))" }] }
         },
         targets: [.servers | to_entries[] | { name: .key, mcp: { host: .value.url } }
           + (if .value.login then { policies: { requestHeaderModifier: { set: { (.value.header // "authorization"):
@@ -137,9 +169,10 @@ EOF
 }
 
 # agentgateway's log to ours: a line a call, and one a refusal. Its other lines go to
-# stderr, launchd's gateway.log.
-calls() {
-  jq -cR --unbuffered 'fromjson? // empty
+# stderr, launchd's gateway.log. A container's own check that it refuses isn't a call.
+calls() { # [the address such a check comes from]
+  jq -cR --unbuffered --arg own "${1:-}" 'fromjson? // empty
+    | select(($own != "" and .reason == "APIKeyAuth" and ."http.method" == "GET" and (."src.addr" // "" | startswith($own + ":"))) | not)
     | if .scope != "request" then (tojson + "\n" | stderr | empty)
       else (.error // "" | tostring) as $why
       # Refused here: by key, rule or guardrail, or as a call it cannot place (to a
@@ -148,9 +181,30 @@ calls() {
       | (.reason == "APIKeyAuth" or .reason == "Authorization" or ($why | startswith("mcp: mcpGuardrails"))
           or (."http.method" == "POST" and ."http.status" >= 400 and ."http.status" < 500 and ($why | startswith("mcp: upstream error") | not))) as $no
       | select($no or ."mcp.method.name" == "tools/call")
-      | { time, role: (.role // null), agent: (.agent // "" | tostring | .[:200]), server: (."mcp.target" // null),
+      | { time, role: (.role // null), machine: (.machine // null), agent: (.agent // "" | tostring | .[:200]), server: (."mcp.target" // null),
           tool: (."gen_ai.tool.name" // null), allowed: ($no | not) } + (if .error then { why: (.error | tostring | .[:200]) } else {} end)
       end'
+}
+
+# What `config CALLERS` wrote, with no VM round it: for a container that is the limit. It
+# starts with keys and rules or not at all, and ends when agentgateway or the log does.
+serve_here() {
+  local var rest run f="$logs/calls.log"
+  jq -e '.mcp.policies | .apiKey.mode == "strict" and (.apiKey.keys | length > 0) and (.mcpAuthorization.rules | length > 0)' \
+    "$state/config.json" >/dev/null || die "not started: no keys or rules in $state/config.json"
+  while read -r var rest; do [ -n "${!var:-}" ] || die "not started: no $var"; done < "$state/logins"
+  umask 077; mkdir -p "$logs"; touch "$f"
+  set -m # a group of its own, to end as one
+  # kill 0, the group: agentgateway doesn't mind that nobody reads its log, and would go on.
+  ("$AGENTGATEWAY" -f "$state/config.json" </dev/null | { calls 127.0.0.1 >> "$f" || true; kill 0; }) & run=$!
+  set +m
+  # shellcheck disable=SC2064
+  trap "kill -- -$run 2>/dev/null; exit 0" TERM INT
+  while kill -0 "$run" 2>/dev/null; do
+    [ "$(wc -c < "$f")" -lt 10000000 ] || { cp "$f" "$f.1" && : > "$f"; } # emptied, not moved: it is open
+    sleep 5 & wait $! || true
+  done
+  die "agentgateway ended, or its log did"
 }
 
 stamp() { { cat "$conf/servers.json" "$conf/local.json" "$box_settings" 2>/dev/null || true; } | shasum; } # not all have to be there
@@ -183,10 +237,24 @@ serve() {
   done
 }
 
-answers() { [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' -H 'X-Agent: mcp-gateway status' "http://127.0.0.1:$mcp_port/mcp")" = 401 ]; }
+answers() { [ "$(curl -s -o /dev/null -m 3 -w '%{http_code}' -H 'X-Agent: mcp-gateway status' "$mcp_url")" = 401 ]; }
+
+setup_elsewhere() {
+  local all plist="$HOME/Library/LaunchAgents/$label.plist"
+  all="$(list)" || exit 1
+  (umask 077; mkdir -p "$state"; make_keys "$all")
+  if [ -e "$plist" ]; then # this Mac's own, from before
+    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+    rm -f "$plist"
+  fi
+  tell_claude; tell_pi
+  if answers; then say "$mcp_url answers"; else say "$mcp_url doesn't answer now"; fi
+  say "it has to know this Mac's keys: mcp-gateway hashes NAME"
+}
 
 setup() {
   local all plist="$HOME/Library/LaunchAgents/$label.plist" new f; vm_ready
+  [ -z "$mcp_site" ] || { setup_elsewhere; return; }
   [ -x "$AGENTGATEWAY" ] || die "no agentgateway at $AGENTGATEWAY: run ~/.dotfiles/install.sh"
   (umask 077; mkdir -p "$state"); mkdir -p "$HOME/Library/LaunchAgents"
   all="$(list)" || exit 1
@@ -221,15 +289,16 @@ EOF
 # ${PWD} is where the agent was started: a worktree's folder names its issue.
 tell_claude() {
   local claude; claude="$(command -v claude || echo "$HOME/.local/bin/claude")"; [ -x "$claude" ] || return 0
-  "$claude" mcp get tools >/dev/null 2>&1 ||
-    "$claude" mcp add-json --scope user tools "$(jq -nc --arg url "http://127.0.0.1:$mcp_port/mcp" --arg me "$me" \
+  [ "$(jq -r '.mcpServers.tools.url // empty' "$HOME/.claude.json" 2>/dev/null)" != "$mcp_url" ] || return 0
+  "$claude" mcp remove --scope user tools >/dev/null 2>&1 || true # one with another address
+  "$claude" mcp add-json --scope user tools "$(jq -nc --arg url "$mcp_url" --arg me "$me" \
       '{ type: "http", url: $url, headers: { "X-Agent": "claude ${PWD}" }, headersHelper: "\($me | @sh) header --json" }')" >/dev/null
 }
 tell_pi() {
   local f="$HOME/.pi/agent/mcp.json"; [ -d "$HOME/.pi/agent" ] || return 0
   [ -s "$f" ] || (umask 077; echo '{}' > "$f")
-  jq --arg url "http://127.0.0.1:$mcp_port/mcp" --arg me "$me" '.mcpServers.tools //= { url: $url, exposure: "direct",
-    headers: { Authorization: "!\($me | @sh) header", "X-Agent": "pi ${PWD}" }, description: "Web search, page reading and other shared tools" }' \
+  jq --arg url "$mcp_url" --arg me "$me" '.mcpServers.tools |= if .url == $url then . else { url: $url, exposure: "direct",
+    headers: { Authorization: "!\($me | @sh) header", "X-Agent": "pi ${PWD}" }, description: "Web search, page reading and other shared tools" } end' \
     "$f" > "$f.new" && cat "$f.new" > "$f"; rm -f "$f.new"
 }
 
@@ -242,15 +311,23 @@ header() { # [--json]
 
 main() {
   local cmd="${1:-}"; [ $# -eq 0 ] || shift
+  case "$cmd" in setup | serve | status) mcp_where ;; esac # not header: agents at work need it, whatever local.json says
   case "$cmd" in
     setup) setup ;;
-    serve) serve ;;
+    serve)
+      case "${1:-}" in --here) serve_here ;; "") ;; *) die "serve takes --here only" ;; esac
+      [ -z "$mcp_site" ] || die "this Mac's agents use $mcp_url"
+      serve ;;
+    hashes)
+      [[ ${1:-} =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "hashes takes a name for this Mac: small letters, digits and -"
+      [ -s "$state/hashes" ] || die "no keys yet: mcp-gateway setup"
+      list | jq -r '.roles | keys[]' | while read -r r; do awk -v m="$1" -v r="$r" '$1 == r { print m, $1, $3 }' "$state/hashes"; done ;;
     header) header "$@" ;;
-    config) umask 077; mkdir -p "$state"; make_config ;; # these two for the tests: only writes it,
-    calls) calls ;; # and only reads agentgateway's log, on stdin
-    log) tail -n "${1:-20}" "$state/calls.log" | jq -r '[.time[:19] + "Z", (if .allowed then "allowed" else "REFUSED" end), .role // "-", .server // "-", .tool // "-", .agent, .why // ""] | @tsv' ;;
+    config) umask 077; mkdir -p "$state"; make_config "$@" ;; # and this for the tests:
+    calls) calls "$@" ;; # only reads agentgateway's log, on stdin
+    log) tail -n "${1:-20}" "$logs/calls.log" | jq -r '[.time[:19] + "Z", (if .allowed then "allowed" else "REFUSED" end), (.role // "-") + (if .machine then "@" + .machine else "" end), .server // "-", .tool // "-", .agent, .why // ""] | @tsv' ;;
     status)
-      if answers; then echo "answers on 127.0.0.1:$mcp_port"; else echo "doesn't answer: tail $state/gateway.log"; fi
+      if answers; then echo "$mcp_url answers"; elif [ -n "$mcp_site" ]; then echo "$mcp_url doesn't answer"; else echo "doesn't answer: tail $state/gateway.log"; fi
       list | jq -r '.roles | to_entries[] | "\(.key)\(if .value.box then " (in a box)" else "" end): \(.value.may | to_entries | map("\(.key): \(if .value == "*" then "all" else (.value | join(", ")) end)") | join("; "))"' ;;
     *) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; [ -n "$cmd" ] && exit 2 || exit 0 ;;
   esac

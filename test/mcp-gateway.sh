@@ -57,7 +57,37 @@ is "  and the new role gets a key" "$(grep -c '^helper false ' "$state/hashes") 
 # A machine's own.
 echo '{"servers":{"web":null},"roles":{"scheduled":null}}' > "$conf/local.json"; make
 is "a machine can leave a server and a role out" "$rc $(jq -r '[.mcp.targets[].name, (.mcp.policies.apiKey.keys[].metadata.role)] | join(" ")' "$state/config.json")" "0 other implementer reviewer lead helper"
+is "  and still knows who is local" "$(jq -r '[.mcp.policies.apiKey.keys[].metadata.machine] | unique | join(" ")' "$state/config.json")" local
+rm "$conf/local.json"; cp "$root/.config/mcp-gateway/servers.json" "$conf/"; make; rule() { jq -r '.mcp.policies.mcpGuardrails.processors[0].condition' "$state/config.json"; }
+is "with no names of a home network there is no rule for them" "$(rule | grep -o matches | wc -l | tr -d ' ')" 2
+echo '{"near":["home.example.com","b.example.org"]}' > "$conf/local.json"; make
+has "with some, their pages are refused too" "$rc $(rule)" '([^/?#]*[.])?(home[.]example[.]com|b[.]example[.]org)'
+for w in '"a.b"' '[""]' '["a.b|c.d"]' '["*.a.b"]' '[1]'; do echo "{\"near\":$w}" > "$conf/local.json"; make; is "  not names: $w" "$rc" 1; done
 rm "$conf/local.json"
+for w in '"gateway":"https://a.example.com/mcp"' '"near":["a.b"]'; do echo "{$w,$(tail -c +2 "$root/.config/mcp-gateway/servers.json")" > "$conf/servers.json"; make; has "only in a machine's own file: ${w%%:*}" "$rc $out" "1 mcp-gateway: gateway and near belong in local.json"; done
+# For a gateway elsewhere: callers by machine, and nobody else.
+cp "$root/.config/mcp-gateway/servers.json" "$conf/"; a="$(printf a | hash)" b="$(printf b | hash)"
+callers() { printf "$1" > "$tmp/callers"; out="$("$gw" config "$tmp/callers" 2>&1)"; rc=$?; }
+callers "# who\nnorth lead $a\n\nsouth lead $b\n"
+is "a file of callers is who is let in, by machine" "$rc $(jq -rc '[.mcp.policies.apiKey.keys[] | .metadata.machine, .metadata.role, .keyHash]' "$state/config.json")" "0 [\"north\",\"lead\",\"sha256:$a\",\"south\",\"lead\",\"sha256:$b\"]"
+callers "south lead $b"; is "  a line out, a caller out" "$rc $(jq -r '.mcp.policies.apiKey.keys[].metadata.machine' "$state/config.json")" "0 south"
+before="$(cat "$state/config.json")"
+for w in "# nobody" "north lead" "north nobody $a" "north lead $a more" "north lead short" "north lead $a\nsouth lead $a" "North lead $a"; do
+  callers "$w\n"; is "  refused: ${w:0:24}" "$rc $([ "$before" = "$(cat "$state/config.json")" ] && echo kept)" "1 kept"
+done
+for w in "$tmp/none" ""; do "$gw" config "$w" >/dev/null 2>&1; is "  refused: no such file: '${w##*/}'" "$? $([ "$before" = "$(cat "$state/config.json")" ] && echo kept)" "1 kept"; done
+is "a Mac tells its own, by hash" "$("$gw" hashes north | awk '$2 == "lead"')" "north lead $(hash < <(tr -d '\n' < "$state/key-lead"))"
+callers "$("$gw" hashes north)\n"; is "  a role since gone is left out, and the rest can be used as it is" "$rc $(jq '.mcp.policies.apiKey.keys | length' "$state/config.json")" "0 4"
+echo '{"mcp":{"policies":{"apiKey":{"mode":"strict","keys":[]},"mcpAuthorization":{"rules":[{}]}}}}' > "$state/config.json"
+"$gw" serve --here >/dev/null 2>&1; is "with no keys it doesn't start" $? 1; rm "$state/config.json"; "$gw" serve --here >/dev/null 2>&1; is "  nor with no config" $? 1
+make; "$gw" serve --here >"$tmp/out" 2>&1; is "  nor without a server's key" "$? $(grep -c LOGIN_WEB "$tmp/out")" "1 1"
+# One that goes on when nobody reads its log, as the real one may.
+printf '%s\n' '#!/bin/bash' "trap '' PIPE; echo \$\$ > '$tmp/agw.pid'" 'while :; do echo "{}" 2>/dev/null; sleep 0.2; done' > "$tmp/bin/agw"; chmod +x "$tmp/bin/agw"
+here() { rm -f "$tmp/agw.pid"; LOGIN_WEB=x MCP_GATEWAY_BIN="$tmp/bin/agw" "$gw" serve --here >"$tmp/out" 2>&1 & here=$!; for _ in $(seq 50); do [ ! -s "$tmp/agw.pid" ] || break; sleep 0.1; done; sleep 0.5; agw="$(cat "$tmp/agw.pid")"; }
+gone() { for _ in $(seq 20); do kill -0 "$agw" 2>/dev/null || { echo gone; return; }; sleep 0.1; done; kill -9 "$agw"; echo there; }
+here; kill "$here"; wait "$here"; is "told to stop, it takes agentgateway with it" "$? $(gone)" "0 gone"
+here; pkill -9 -g "$(ps -o pgid= -p "$agw" | tr -d ' ')" jq; is "with no log it doesn't serve" "$(gone)" gone; wait "$here"; is "  and ends" $? 1
+echo '{' > "$conf/local.json"; "$gw" header >/dev/null 2>&1; is "an agent has its key whatever a machine's own file says" $? 0; rm "$conf/local.json"
 no() { printf '%s' "$2" > "$conf/servers.json"; before="$(cat "$state/config.json")"; make; is "refused: $1" "$rc $([ "$before" = "$(cat "$state/config.json")" ] && echo kept)" "1 kept"; has "  and says why" "$out" "$3"; }
 r='"roles":{"lead":{"may":{"a":"*"}}}'
 no "an empty list" '{"servers":{},"roles":{}}' "no server"
@@ -85,6 +115,15 @@ is "claude is told, for every folder" "$(sed -n '2,5p' "$FAKE/claude" | xargs) $
 is "  its helper gives the key" "$(bash -c "$(sed -n 6p "$FAKE/claude" | jq -r .headersHelper)" | jq -r .Authorization)" "Bearer $(cat "$state/key-lead")"
 is "pi too, and keeps what it had" "$(jq -r '.mcpServers | keys | join(" ")' "$HOME/.pi/agent/mcp.json")" "mine tools"
 is "  its command gives the key" "$(bash -c "$(jq -r '.mcpServers.tools.headers.Authorization[1:]' "$HOME/.pi/agent/mcp.json")")" "Bearer $(cat "$state/key-lead")"
+# The same Mac, told of a gateway elsewhere, and back.
+echo '{"gateway":"https://mcp.example.com/mcp"}' > "$conf/local.json"; echo '{"mcpServers":{"tools":{"url":"http://127.0.0.1:18790/mcp"}}}' > "$HOME/.claude.json"
+out="$(MCP_GATEWAY_BIN="$tmp/none" "$gw" setup 2>&1)"; is "with a gateway elsewhere setup needs no agentgateway" "$?" 0
+is "  nothing runs here any more" "$([ -e "$plist" ] || echo gone) $(tail -1 "$FAKE/launchctl" | cut -d' ' -f1)" "gone bootout"
+is "  and both are told its address" "$(sed -n 6p "$FAKE/claude" | jq -r .url) $(jq -r .mcpServers.tools.url "$HOME/.pi/agent/mcp.json") $(jq -r '.mcpServers | keys | join(" ")' "$HOME/.pi/agent/mcp.json")" "https://mcp.example.com/mcp https://mcp.example.com/mcp mine tools"
+"$gw" serve >/dev/null 2>&1; is "  serve refuses" $? 1
+for w in http://mcp.example.com/mcp https://10.0.0.1/mcp https://mcp.example.com 'https://a.example.com/x y'; do
+  jq -n --arg w "$w" '{gateway: $w}' > "$conf/local.json"; "$gw" status >/dev/null 2>&1; is "  not an address for it: $w" $? 1; done
+rm "$conf/local.json"; out="$(MCP_GATEWAY_BIN="$tmp/agw" "$gw" setup 2>&1)"; is "  taken out, this Mac's own is back" "$? $([ -e "$plist" ] && echo there) $(jq -r .mcpServers.tools.url "$HOME/.pi/agent/mcp.json")" "0 there http://127.0.0.1:18790/mcp"
 is "no key is written down for either" "$(cat "$FAKE/claude" "$HOME/.pi/agent/mcp.json" "$plist" | grep -cF "$(cat "$state/key-lead")")" 0
 ;;
 real)
