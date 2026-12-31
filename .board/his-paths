@@ -1,0 +1,20 @@
+# What decides which tools agents have and what they may reach. A change to one of these
+# waits for Jacob's own approval, whoever else approved it; the rest of the repo doesn't.
+# One path a line, from the repo's root. A note goes on a line of its own.
+# Only rules belong in these files: what else they need goes in the file that loads them.
+
+# The gateway: its servers and roles, and what turns those into its rules.
+.config/mcp-gateway/servers.json
+.bin/lib/mcp-gateway-rules.sh
+
+# A box: its sites and logins, and how those become its VM's network rules.
+.bin/lib/box-settings.sh
+.bin/lib/box-reach.sh
+
+# Which programs Rex may start again by itself, and which folders agents trust.
+.config/rex/resume_trust.lua
+.config/agents/trusted-roots
+
+# What a dispatched run may do, by its access level: Claude Code's and pi's.
+.config/rex/dispatch/adapters/claude_access.lua
+.pi/agent/extensions/lib/dispatch-access.ts

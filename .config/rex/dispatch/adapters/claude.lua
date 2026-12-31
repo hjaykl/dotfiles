@@ -18,15 +18,9 @@ local M = {
   access = { ["read-only"] = true, write = true, ["write+push"] = true },
 }
 
--- dontAsk refuses what is not allowed without prompting, so a read-only run
--- can't hang on a question.
-local MODE = { ["read-only"] = "dontAsk", write = "auto", ["write+push"] = "auto" }
--- "git -*": an option before the word push (git -C . push). Not "git *", which
--- would refuse `git stash push` and a commit whose message has the word in it.
-local DENY = {
-  ["read-only"] = { "Edit", "Write", "NotebookEdit", "Bash(git push *)", "Bash(git -* push)", "Bash(git -* push *)" },
-  write = { "Bash(git push *)", "Bash(git -* push)", "Bash(git -* push *)", "Bash(gh pr merge *)" },
-}
+-- What each access level lets it do.
+local ACCESS = dofile(HERE .. "/claude_access.lua")
+local MODE, DENY = ACCESS.mode, ACCESS.deny
 
 local function settings_path(dir) return dir .. "/claude-settings.json" end
 
@@ -49,7 +43,7 @@ else error("not a JSON object") end]]
 
 function M.prepare(spec, dir)
   if not MODE[spec.access] then return nil, "Claude Code has no access level " .. tostring(spec.access) end
-  local allow = { "Bash(dispatch done *)" }
+  local allow = { table.unpack(ACCESS.allow) }
   for _, pattern in ipairs(spec.allow or {}) do allow[#allow + 1] = "Bash(" .. pattern .. ")" end
   local settings = { permissions = { allow = allow, deny = DENY[spec.access] } }
   if spec.kind == "task" then

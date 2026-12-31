@@ -37,3 +37,6 @@ _darcs
 
 # The browser on this Mac for boxes (see box-browser/README.md): packages, run from here.
 ^/box-browser$
+
+# For the board, which reads it from this repo.
+^/\.board$

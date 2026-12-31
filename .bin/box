@@ -366,11 +366,7 @@ new() { # claude|pi words...
   settings_for "$kind"
   [ -z "$browsers" ] || with_browsers "$base"
   mcp_where
-  if role_in_box "$role"; then
-    # One elsewhere may be on a private address: that one name and port, and nothing else there.
-    if [ -n "$mcp_site" ]; then reach="$reach"$'\n'"$mcp_site private"
-    else reach="$reach"$'\n'"$VM_MAC:$mcp_port" mcp_host="$VM_MAC" mcp_url="http://$VM_MAC:$mcp_port/mcp"; fi
-    logins="$logins"$'\n'"BOX_MCP_KEY $(role_login "$role") $mcp_host authorization"
+  if role_in_box "$role"; then reach_gateway "$role"
   elif [ -n "$asked" ]; then die "no role $role for a box on this Mac (mcp-gateway status)"
   else role="" && say "no mcp-gateway on this Mac, so no web search or other tools in the box (mcp-gateway setup)"; fi
   vm_ready

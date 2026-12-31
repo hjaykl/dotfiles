@@ -1,4 +1,5 @@
 # Sourced by ~/.bin/box: which model, login, registry and other sites a new box gets.
+# A change here waits for Jacob's own approval (.board/his-paths).
 #
 # A machine's own are in ~/.config/box/settings.json: a file of that machine, never of
 # this repo, which is public. Without it, the defaults below. Every part is optional:
@@ -81,6 +82,14 @@ EOF
   fi
   reach="$(printf '%s\n%s\n%s' "$reach" "$npm" "$more" |
     awk -v allowed="$allowed" 'NF && !seen[$1]++ { print $1 (index(allowed, " " $1 " ") ? " private" : "") }')"
+}
+
+# Adds the gateway to `reach` and `logins`, with the key of one role. After mcp_where.
+reach_gateway() { # role
+  # One elsewhere may be on a private address: that one name and port, and nothing else there.
+  if [ -n "$mcp_site" ]; then reach="$reach"$'\n'"$mcp_site private"
+  else reach="$reach"$'\n'"$VM_MAC:$mcp_port" mcp_host="$VM_MAC" mcp_url="http://$VM_MAC:$mcp_port/mcp"; fi
+  logins="$logins"$'\n'"BOX_MCP_KEY $(role_login "$1") $mcp_host authorization"
 }
 
 # The file's settings for this agent, a line each, tabs between; or says what is wrong
