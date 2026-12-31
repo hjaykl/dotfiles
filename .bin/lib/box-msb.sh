@@ -44,12 +44,16 @@ vm_terminal() { # vm folder words...: run it in this terminal
   "$MSB" exec -t -u node -w "$dir" -e HOME=/home/node -e COLORTERM=truecolor "$vm" -- "$@"
 }
 
-# The names it was refused, one a line. 0.8.7 logs a refused site by name, but not a
-# refused bare address (the mini's port 22, say). When a release
-# has `--record-events network` and `msb events`, use those here.
+# Whether an agent is in it, in some terminal of this Mac: 0 yes, 1 no, else unknown.
+vm_attached() { pgrep -f " exec -t .* $1 -- " >/dev/null; }
+
+# What it was refused, one a line: a site's name, or "name at address:port" when it
+# went to an address itself, where the name is only what it claimed. 0.8.7 logs no
+# other port of a bare address (the mini's 22, say). When a release has
+# `--record-events network` and `msb events`, use those here.
 vm_blocked() { # vm
   cat "${MSB_HOME:-$HOME/.microsandbox}/sandboxes/$1/logs"/runtime.log* 2>/dev/null |
-    sed -nE 's/.*DNS query denied.* domain=([^ ]+).*/\1/p; s/.*TLS egress denied.* sni=([^ ]+).*/\1/p' | sort -u
+    sed -nE 's/.*DNS query denied.* domain=([^ ]+).*/\1/p; s/.*TLS egress denied.* sni=([^ ]+) dst=([^ ]+).*/\1 at \2/p' | sort -u
 }
 
 vm_image_exists() { "$MSB" snap ls "$1" >/dev/null 2>&1; }
@@ -64,7 +68,8 @@ vm_image_build() { # image recipe
   return $rc
 }
 
-# Removes the images whose names start so, but this one. msb keeps any that a VM still needs.
+# Removes the images whose names start so, but this one. A VM made
+# from one still starts without it.
 vm_images_drop() { # start image-to-keep
   local n
   "$MSB" snap ls --format json | jq -r '.[].name' | while read -r n; do

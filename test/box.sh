@@ -71,6 +71,8 @@ case "$1" in
     case "$1" in
       claude | pi)
         printf '%s\n' "$*" >> "$FAKE/agent"
+        cat "$FAKE/log" > "$vm/$name/logs/runtime.log" 2>/dev/null
+        while [ -e "$FAKE/hold" ]; do sleep 0.1; done
         if [ -s "$FAKE/edit" ]; then f="$(cat "$FAKE/edit")"; { sed 1q "$f"; echo "# it's longer now, with a quote left open"; sed 1d "$f"; } > "$f.new"; cat "$f.new" > "$f"; fi
         exit 0 ;;
       *) guest "$name" "$@" ;;
@@ -136,6 +138,14 @@ is "commits carry his name" "$(git -C "$w" config user.name) $(git -C "$w" confi
 is "no bundle left inside" "$(ls "$g/in.bundle" 2>/dev/null)" ""
 if git -C "$w" fetch -q 2>/dev/null || git -C "$w" push -q origin HEAD 2>/dev/null; then bad "push and fetch fail"; else ok "push and fetch fail"; fi
 has "the agent has full rights and the box's id" "$(cat "$FAKE/agent")" "claude --dangerously-skip-permissions --session-id $id fix it"
+for words in "claude fix the bug" "pi fix it" "--resume $id go on"; do
+  : > "$FAKE/calls"; run $words
+  is "an unquoted message is refused, before anything starts: $words" "$rc $(grep -cE '^<(run|start|exec)>' "$FAKE/calls")" "1 0"
+done
+fresh; new_box claude "fix it" --model opus
+has "an option after the message passes through" "$(cat "$FAKE/agent")" "--session-id $id fix it --model opus"
+fresh; new_box claude --model opus "fix it"
+has "and before it" "$(cat "$FAKE/agent")" "--session-id $id --model opus fix it"
 is "the network list is exact" "$(arg_after --net-rule)" "allow@api.anthropic.com:tcp:443,allow@registry.npmjs.org:tcp:443"
 is "all else is refused" "$(arg_after --net-default)" deny
 has "4 GB" "$(grep '^<run>' "$FAKE/calls")" "<-m><4G>"
@@ -166,6 +176,15 @@ talk; : > "$FAKE/agent"; run --resume "$id" "go on"
 is "resume starts it again, in its conversation" "$rc $(cat "$FAKE/agent")" "0 claude --dangerously-skip-permissions --resume $id go on"
 run --resume 11111111-1111-1111-1111-111111111111; is "an unknown id is refused" "$rc" 1
 run ls; has "ls shows it" "$out" "$id"
+# What msb logs of refusals (0.8.7's own lines): a faked name keeps its address.
+cat > "$FAKE/log" <<'LOG'
+2026-12-31T13:35:04.082140Z DEBUG microsandbox_network::engine::dns::forwarder: DNS query denied by network policy domain=example.com
+2026-12-31T13:35:04.082214Z DEBUG microsandbox_network::engine::dns::forwarder: DNS query denied by network policy domain=example.com
+2026-12-31T13:35:05.000000Z DEBUG microsandbox_network::engine::tls::proxy: TLS egress denied by domain policy sni=registry.npmjs.org dst=192.0.2.7:443
+LOG
+mkdir -p "$HOME/.microsandbox"; ln -s "$FAKE/vm" "$HOME/.microsandbox/sandboxes"; run --resume "$id"
+has "refusals are listed, a faked name with its address" "$out" "refused: example.com, registry.npmjs.org at 192.0.2.7:443 ("
+has "and it says what isn't listed" "$out" "mostly not listed"
 # A pull can change box while one is open: here, while its agent runs.
 cp -R "$root/.bin" "$tmp/bin2"; echo "$tmp/bin2/box" > "$FAKE/edit"; box="$tmp/bin2/box"; run --resume "$id"
 is "box can be changed while it is open" "$rc $(printf '%s\n' "$out" | grep -c -e EOF -e syntax -e 'not found')" "0 0"
@@ -197,6 +216,10 @@ fresh; new_box claude; talk; work x; echo new > "$w/untracked"; keeps "rm keeps 
 fresh; new_box claude; talk; work x; echo more >> "$w/a.txt"; git -C "$w" stash -q; keeps "rm keeps it: a stash"
 ;;
 keeps-saves) # --- rm, when a save or a check fails
+fresh; new_box claude; talk; work x; touch "$FAKE/hold"; (run --resume "$id") & held=$!
+for i in $(seq 1 50); do pgrep -f " exec -t .* box-$id -- " >/dev/null && break; sleep 0.1; done
+keeps "rm keeps it: an agent is still in it"; rm -f "$FAKE/hold"; wait $held
+run rm "$id"; is "  and lets it go once that has ended" "$rc $(vm)" "0 gone"
 fresh; new_box claude; talk; work x; echo "bundle create" > "$FAKE/fail"; keeps "rm keeps it: the bundle fails"
 fresh; new_box claude; talk; work x; echo "tar " > "$FAKE/fail"; keeps "rm keeps it: saving the conversation fails"
 fresh; new_box claude; talk; work x; echo "status --porcelain" > "$FAKE/fail"; keeps "rm keeps it: it can't tell what is uncommitted"

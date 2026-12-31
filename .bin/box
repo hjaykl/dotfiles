@@ -2,9 +2,9 @@
 # Run a coding agent in a small VM of its own, with a clone of this repo's current
 # branch and nothing else of this Mac.
 #
-#   box claude [--memory 8G] [words...]   a new box; the words go to the agent
-#   box pi     [--memory 8G] [words...]
-#   box --resume ID [message]             back into a box, after its tab closed or Rex restarted
+#   box claude [--memory 8G] ["message"] [the agent's own options, such as --model opus]
+#   box pi     [--memory 8G] ["message"] [the agent's own options]
+#   box --resume ID ["message"]           back into a box, after its tab closed or Rex restarted
 #   box ls                                the boxes there are
 #   box pull ID                           its commits, into the branch box/ID here; checks out nothing
 #   box rm ID                             delete it, once its commits and conversation are saved
@@ -64,6 +64,11 @@ one_at_a_time() {
   [ -z "$other" ] || die "one box at a time on this Mac, and $other is running: box --resume it and end its agent, or box rm it"
 }
 
+# The agents read one argument as the message and drop the rest without a word.
+one_message() {
+  [ $# -lt 2 ] || case "$1" in -*) ;; *) case "$2" in -*) ;; *) die "put the message in quotes: \"$*\"" ;; esac ;; esac
+}
+
 # What each agent is given: its model's address, the variable and headers its login
 # goes in, and the login's name in msb's store.
 agent_login() {
@@ -109,7 +114,8 @@ agent() { # words for the agent...
   fi
   kill $watcher 2>/dev/null || true
   vm_stop "$vm" || say "$id is still running"
-  no="$(keep_blocked | tr '\n' ' ')"; [ -z "$no" ] || say "refused: $no"
+  no="$(keep_blocked | awk '{ printf "%s%s", s, $0; s = ", " }')"
+  say "refused: ${no:-no site by name} (a try at a bare address is refused too, but mostly not listed)"
   say "$id is stopped and kept. box pull ${id%%-*} · box --resume ${id%%-*} · box rm ${id%%-*}"
   return $rc
 }
@@ -121,6 +127,7 @@ new() { # claude|pi [--memory SIZE] words...
     --memory=*) memory="${1#*=}"; shift ;;
   esac
   case "$memory" in [1-9]*[GM]) ;; *) die "--memory takes a size, such as 8G" ;; esac
+  one_message "$@"
   repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git repo"
   branch="$(git symbolic-ref --quiet --short HEAD)" || die "no branch is checked out here"
   base="$(git rev-parse --verify --quiet HEAD)" || die "$branch has no commits"
@@ -187,7 +194,9 @@ pull() {
 
 # Deletes only after every save has been read back.
 remove() {
-  local dir="$boxes/$id" kind left talk where check
+  local dir="$boxes/$id" kind left talk where check rc=0
+  vm_attached "$vm" || rc=$?
+  case $rc in 0) die "an agent is still at work in $id: end it first" ;; 1) ;; *) die "couldn't tell whether an agent is in $id, so it is kept" ;; esac
   kind="$(known agent)"; wake
   keep() { sleep_again; die "$1. $id is kept"; }
   # shellcheck disable=SC2016
@@ -226,7 +235,7 @@ main() {
   local cmd="${1:-}"; [ $# -eq 0 ] || shift
   case "$cmd" in
     claude | pi) new "$cmd" "$@" ;;
-    --resume) vm_ready; find_box "${1:-}"; shift; wake; agent "$@" ;;
+    --resume) vm_ready; find_box "${1:-}"; shift; one_message "$@"; wake; agent "$@" ;;
     ls) list ;;
     pull) vm_ready; find_box "${1:-}"; pull ;;
     rm) vm_ready; find_box "${1:-}"; remove ;;
