@@ -27,7 +27,7 @@ You may be working in some other project when this comes up. Make the change in 
 | `.config/opencode/` | opencode | Not installed on every machine. |
 | `.config/wt/roots` | Folders `wt` / the worktree popup list repos from | |
 | `.config/agents/trusted-roots` | Folders whose repos Claude Code and pi trust without a dialog (and all subfolders) | Applied by `~/.bin/agent-trust` (install runs it). A new agent stuck on a trust dialog: add its root here and run `agent-trust`, with Jacob's OK. |
-| `.bin/` → `~/.bin` | Scripts on PATH: `wt`/`wt-ui` (worktrees as Rex sessions), `nvr`/`nvim-*` (session nvim), `rex-agent`, `ask-review` (a split for his comments), `hunk-open`, `lazygit-*`, `kill-port`, `new-app`, `vb-as` | `.bin/lib/` holds helpers (`nvim-session.sh`, `wt-list.lua`). |
+| `.bin/` → `~/.bin` | Scripts on PATH: `wt`/`wt-ui` (worktrees as Rex sessions), `nvr`/`nvim-*` (session nvim), `rex-agent`, `ask-review` (a split for his comments), `hunk-open`, `lazygit-*`, `kill-port`, `new-app`, `vb-as`, `box` (a coding agent in its own small VM: `box claude`, `box pi`; its header has the commands) | `.bin/lib/` holds helpers (`nvim-session.sh`, `wt-list.lua`). |
 | `board/` | A local Vercel Board server (`npm ci` by install) | Repo-only, not linked into `$HOME`. |
 | `Brewfile`, `install-npm.sh`, `install.sh` | What a fresh machine installs | See below. |
 | `docs/plans/` | Design notes and plans | |
@@ -67,6 +67,7 @@ You may be working in some other project when this comes up. Make the change in 
 | pi | `/reload` in pi (extensions, skills). `AGENTS.md` at the next start. |
 | `.agents/AGENTS.md` | Both agents read it at start: new sessions get it. |
 | `.bin/agent-trust` | Test with `test/agent-trust.sh` (10 runs at once in a temporary HOME, with and without a stale lock). `test/` stays in the repo, not stowed. |
+| `.bin/box`, `.bin/lib/box-*.sh` | Test with `test/box.sh` (a fake `msb`, no VM). After a change to `box-image.sh`, `box image`. A new `msb` pin (`install.sh`) needs each login stored again: `~/.microsandbox/bin/msb secret set box/claude`. |
 | A new file anywhere | `cd ~/.dotfiles && stow --target="$HOME" --restow .` |
 | A new shared skill | Restow, then link it into `~/.claude/skills` (re-run `./install.sh`, or `ln -s ../../.agents/skills/<name> ~/.claude/skills/<name>` if `~/.claude/skills` is a real folder) |
 
@@ -87,7 +88,7 @@ Installing something on Jacob's machine is his call. Say what you'd install and 
 3. nvm Node, then `install-npm.sh`
 4. the board's `npm ci`
 5. Rex (only a reminder: it's installed by hand)
-6. Claude Code and its MCP servers (Kagi, Gitea when `GITEA_MCP_URL`/`GITEA_MCP_TOKEN` are set), then folder trust for agents (`agent-trust`)
+6. Claude Code and its MCP servers (Kagi, Gitea when `GITEA_MCP_URL`/`GITEA_MCP_TOKEN` are set), then microsandbox (pinned, for `box`), then folder trust for agents (`agent-trust`)
 7. Hunk
 8. pi and its extension links
 

@@ -119,6 +119,28 @@ if ! "$CLAUDE_BIN" mcp get gitea >/dev/null 2>&1; then
   fi
 fi
 
+# --- microsandbox (msb: the small VMs `box` runs agents in) ---
+# Pinned, with its checksum here: it is beta, and its keychain entries can be read by
+# the exact build that wrote them. After changing the pin, store each login again:
+#   ~/.microsandbox/bin/msb secret set box/claude       (a token from `claude setup-token`)
+#   ~/.microsandbox/bin/msb secret set box/ai-gateway   (pi's key)
+# and run `box image`. Its own installer isn't used: it takes the newest and edits .zshrc.
+MSB_VERSION=0.8.7
+MSB_SHA256=1956b5435c507b37953a03042d4ef9b82a9874a7016432a893552cd927f8a37f
+if [ "$(uname -m)" = arm64 ] && [ "$("$HOME/.microsandbox/bin/msb" --version 2>/dev/null)" != "msb $MSB_VERSION" ]; then
+  echo "==> Installing microsandbox $MSB_VERSION..."
+  msb_tmp="$(mktemp -d)"
+  curl -fsSL -o "$msb_tmp/msb.tar.gz" \
+    "https://github.com/superradcompany/microsandbox/releases/download/v$MSB_VERSION/microsandbox-darwin-aarch64.tar.gz"
+  echo "$MSB_SHA256  $msb_tmp/msb.tar.gz" | shasum -a 256 -c - >/dev/null
+  tar -xzf "$msb_tmp/msb.tar.gz" -C "$msb_tmp"
+  (umask 077; mkdir -p "$HOME/.microsandbox/bin" "$HOME/.microsandbox/lib")
+  install -m 755 "$msb_tmp/msb" "$HOME/.microsandbox/bin/msb"
+  install -m 755 "$msb_tmp"/libkrunfw.*.dylib "$HOME/.microsandbox/lib/"
+  (cd "$HOME/.microsandbox/lib" && ln -sfn libkrunfw.*.dylib libkrunfw.dylib)
+  rm -rf "$msb_tmp"
+fi
+
 # --- Folder trust for coding agents (.config/agents/trusted-roots) ---
 # Claude Code and pi ask "trust this folder?" before working in a new repo,
 # which stops agents started in Rex tabs. Trust the listed folders (and

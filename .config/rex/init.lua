@@ -13,6 +13,8 @@ local shell = terminal .. ".shell"
 -- the rule is skipped rather than stopping the rest of the file.
 if rex.match and rex.match.uuid then
   rex.set("resume.trust.pi", { command = { "pi", "--session", rex.match.uuid } })
+  -- An agent in a VM (~/.bin/box) reports box itself, which reconnects to it.
+  rex.set("resume.trust.box", { command = { (os.getenv("HOME") or "") .. "/.bin/box", "--resume", rex.match.uuid } })
 end
 
 -- This machine's name, the label of its Rex app (app_select.lua): cmd+j's
