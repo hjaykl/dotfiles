@@ -22,7 +22,7 @@ brew bundle --file="$DOTFILES_DIR/Brewfile"
 # --- Symlink dotfiles into $HOME ---
 # Folders apps also write into must exist first, so stow links the files in
 # them instead of folding the whole folder into this repo.
-mkdir -p "$HOME/.agents/skills"
+mkdir -p "$HOME/.agents/skills" "$HOME/.config/mcp-gateway"
 echo "==> Linking dotfiles via stow..."
 stow --target="$HOME" --restow .
 
@@ -139,6 +139,28 @@ if [ "$(uname -m)" = arm64 ] && [ "$("$HOME/.microsandbox/bin/msb" --version 2>/
   install -m 755 "$msb_tmp"/libkrunfw.*.dylib "$HOME/.microsandbox/lib/"
   (cd "$HOME/.microsandbox/lib" && ln -sfn libkrunfw.*.dylib libkrunfw.dylib)
   rm -rf "$msb_tmp"
+fi
+
+# --- agentgateway (mcp-gateway: one address for every agent's MCP tools) ---
+# Linux's program, as it runs in a small VM of msb's. Pinned, with its checksum here. The
+# setup makes a key for each role, starts it at each login and adds it to Claude Code and
+# pi as "tools". It needs the search server's key once, and says so until it has it:
+#   printenv KAGI_API_KEY | tr -d '\n' | ~/.microsandbox/bin/msb secret set --value-stdin mcp/kagi
+# After a new msb, that again, and `rm ~/.local/state/mcp-gateway/hashes` for new role keys.
+AGENTGATEWAY_VERSION=1.9.0
+AGENTGATEWAY_SHA256=7eeb2ae5cd373e01a01decff8372191011cecbde9134b63325a43246b6a42a8a
+if [ "$(uname -m)" = arm64 ]; then
+  agw="$HOME/.local/share/mcp-gateway/agentgateway"
+  if ! echo "$AGENTGATEWAY_SHA256  $agw" | shasum -a 256 -c - >/dev/null 2>&1; then
+    echo "==> Installing agentgateway $AGENTGATEWAY_VERSION..."
+    mkdir -p "${agw%/*}"
+    curl -fsSL -o "$agw.new" \
+      "https://github.com/agentgateway/agentgateway/releases/download/v$AGENTGATEWAY_VERSION/agentgateway-linux-arm64"
+    echo "$AGENTGATEWAY_SHA256  $agw.new" | shasum -a 256 -c - >/dev/null
+    chmod 755 "$agw.new"
+    mv "$agw.new" "$agw"
+  fi
+  "$HOME/.bin/mcp-gateway" setup || echo "==> mcp-gateway isn't running yet (see above)."
 fi
 
 # --- Folder trust for coding agents (.config/agents/trusted-roots) ---

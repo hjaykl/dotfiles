@@ -9,7 +9,7 @@
 # test/box.sh [GROUP]: the groups run at once, each in a temporary HOME of its own.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-groups="in settings refused out back limits rm keeps-work keeps-saves keeps-short"
+groups="in gateway settings refused out back limits rm keeps-work keeps-saves keeps-short"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; trap 'rm -rf "$logs"' EXIT; pids=""; failed=0
   for g in $groups; do "$0" "$g" > "$logs/$g" 2>&1 & pids="$pids $!"; done
@@ -251,6 +251,25 @@ is "all else is refused" "$(arg_after --net-default)" deny
 has "4 GB" "$(grep '^<run>' "$FAKE/calls")" "<-m><4G>"
 is "no folder, port or socket shared" "$(grep -cE '<(-v|--volume|--mount-[a-z]*|-p|--port|--vsock|--trust-host-cas|--net)>' "$FAKE/calls")" 0
 is "the login is named, not given" "$(tr -s ' \n' ' ' < "$FAKE/secret-conf")" "CLAUDE_CODE_OAUTH_TOKEN: value: store: box/claude allow: [api.anthropic.com] substitution: headers: true header_fields: [authorization] "
+;;
+gateway) # --- This Mac's mcp-gateway
+with() { mkdir -p "$HOME/.local/state/mcp-gateway"; printf '%s\n' "implementer true aa" "reviewer true bb" "lead false cc" > "$HOME/.local/state/mcp-gateway/hashes"; }
+box_id() { id="$(ls "$HOME/.local/state/box" | head -1)"; g="$FAKE/vm/box-$id/root"; }
+fresh; run claude hi; box_id
+is "without one a box starts, and says so" "$rc $(grep -c 'no mcp-gateway' <<< "$out") $(grep -c host "$FAKE/secret-conf")" "0 1 0"
+fresh; with; run claude hi; box_id
+is "with one, that port of this Mac is reached, and no other" "$rc $(arg_after --net-rule)" "0 allow@host:tcp:17760,allow@api.anthropic.com:tcp:443,allow@registry.npmjs.org:tcp:443"
+is "  not looked into as https" "$(grep -c 'tls-intercept-port' "$FAKE/calls")" 0
+has "the role's key is named, not given" "$(logins)" "BOX_MCP_KEY: value: store: mcp-role/implementer allow: [host.microsandbox.internal] substitution: headers: true header_fields: [authorization] require_tls_identity: false"
+is "  and only it goes over plain http" "$(grep -c require_tls_identity "$FAKE/secret-conf")" 1
+is "claude is told of it, with a placeholder" "$(jq -c '.mcpServers.tools' "$g/home/node/.claude.json")" '{"url":"http://host.microsandbox.internal:17760/mcp","headers":{"Authorization":"Bearer ${BOX_MCP_KEY}","X-Agent":"box/'"$id"' main"},"type":"http"}'
+has "  and in words" "$(cat "$g/home/node/.claude/CLAUDE.md")" 'server "tools"'
+fresh; with; run pi --role reviewer --memory 8G hi; box_id
+is "pi too, in another role" "$rc $(jq -r '.mcpServers.tools | .url, .exposure' "$g/home/node/.pi/agent/mcp.json" | xargs) $(grep -c 'store: mcp-role/reviewer' "$FAKE/secret-conf")" "0 http://host.microsandbox.internal:17760/mcp direct 1"
+fresh; with; echo '{"private":["api.anthropic.com:443"]}' | settings; run claude hi
+has "beside a private site it comes before what is denied" "$(arg_after --net-rule)" "allow@host:tcp:17760,allow@api.anthropic.com:tcp:443,deny@private"
+rm "$HOME/.config/box/settings.json"
+for r in lead nobody; do fresh; with; run claude --role $r hi; is "a role that is no box's is refused: $r" "$rc $(grep -c '^<run>' "$FAKE/calls")" "1 0"; done
 ;;
 out) # --- Code out
 fresh; before="$(snapshot)"; objs="$(objects)"; new_box claude; talk; work new

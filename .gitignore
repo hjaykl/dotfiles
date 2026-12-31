@@ -15,5 +15,9 @@
 # box's settings: a machine's own (its models, sites and registry), and this repo is public
 /.config/box/
 
+# mcp-gateway: a machine's own servers and roles, beside the list every machine has
+/.config/mcp-gateway/*
+!/.config/mcp-gateway/servers.json
+
 # The dispatcher's profiles: on the mini a link into the jobs repo (~/Dev/jobs), per machine
 .config/agents/profiles.json

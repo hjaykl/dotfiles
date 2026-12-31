@@ -1,0 +1,15 @@
+{
+  "servers": {
+    "web": {
+      "url": "https://mcp.kagi.com/mcp",
+      "login": "mcp/kagi",
+      "pages": { "kagi_extract": "url" }
+    }
+  },
+  "roles": {
+    "implementer": { "box": true, "may": { "web": ["kagi_search_fetch", "kagi_extract"] } },
+    "reviewer": { "box": true, "may": { "web": ["kagi_search_fetch", "kagi_extract"] } },
+    "lead": { "may": { "web": ["kagi_search_fetch", "kagi_extract"] } },
+    "scheduled": { "may": { "web": ["kagi_search_fetch", "kagi_extract"] } }
+  }
+}

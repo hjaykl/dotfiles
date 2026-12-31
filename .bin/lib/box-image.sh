@@ -2,7 +2,7 @@
 # BOX_BASE_IMAGE, never on the Mac. A change here (or a new pin) makes `box` ask for
 # `box image` again. This repo is public, and so is what is in here.
 set -euo pipefail
-claude=2.1.358 pi=0.79.10
+claude=2.1.358 pi=1.4.0 # pi has MCP of its own since 0.99
 
 # git from backports: board-screen's tests need a newer one than trixie's.
 echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list
@@ -24,7 +24,7 @@ full rights in here, and nothing of his Mac is reachable.
 
 - Work on the branch you start on, and commit. Jacob collects your commits.
 - There is no remote: push, fetch and `gh` can't work. `origin/<branch>` is where you started.
-- The network reaches your model and the npm registry, nothing else. Don't look for a way around it.
+- The network reaches your model, the npm registry and what is named below, nothing else. Don't look for a way around it.
 - What you don't commit is not collected. Say at the end what you did and what is left.
 NOTE
 cp /home/node/.claude/CLAUDE.md /home/node/.pi/agent/AGENTS.md

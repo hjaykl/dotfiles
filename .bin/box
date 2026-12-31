@@ -2,8 +2,8 @@
 # Run a coding agent in a small VM of its own, with a clone of this repo's current
 # branch and nothing else of this Mac.
 #
-#   box claude [--memory 8G] ["message"] [the agent's own options, such as --model opus]
-#   box pi     [--memory 8G] ["message"] [the agent's own options]
+#   box claude [--memory 8G] [--role reviewer] ["message"] [the agent's own options, such as --model opus]
+#   box pi     [--memory 8G] [--role reviewer] ["message"] [the agent's own options]
 #   box --resume ID ["message"]           back into a box, after its tab closed or Rex restarted
 #   box ls                                the boxes there are
 #   box pull ID                           its commits, into the branch box/ID here; checks out nothing
@@ -13,6 +13,8 @@
 # ID can be the start of one. Only commits go in and come out, as git bundles; inside
 # it is an ordinary clone. The agent asks for no permission: the VM is the limit. It
 # reaches its model and npm only, and its login stays in the keychain (lib/box-msb.sh).
+# Its one way to tools is this Mac's mcp-gateway, where that is set up: web search and page
+# reading, by its role (implementer unless --role says so).
 # Another model, login or registry for this Mac, and more sites: ~/.config/box/settings.json
 # (lib/box-settings.sh has the format).
 # Closing its tab ends the agent and not the box: what the agent started goes on running
@@ -29,6 +31,8 @@ lib="$(dirname "$(readlink -f "$0")")/lib"
 . "$lib/box-msb.sh"
 # shellcheck source=lib/box-settings.sh
 . "$lib/box-settings.sh"
+# shellcheck source=lib/mcp-gateway-env.sh
+. "$lib/mcp-gateway-env.sh"
 boxes="${XDG_STATE_HOME:-$HOME/.local/state}/box"
 BOX_BASE_IMAGE=node:24-trixie-slim
 image="box-image-$({ echo "$BOX_BASE_IMAGE"; cat "$lib/box-image.sh"; } | shasum -a 256 | cut -c1-12)"
@@ -152,18 +156,40 @@ tell_agent() { # claude|pi
     sh "$1" "$url" "$model" "$registry" "$registry_login" "$(printf %s "$more" | awk '{ print "- " $1 }')"
 }
 
-new() { # claude|pi [--memory SIZE] words...
-  local kind="$1" memory=4G repo branch base dirty bundle reach logins url model registry registry_login more proxy_root; shift
-  case "${1:-}" in
-    --memory) memory="${2:-}"; shift; [ $# -eq 0 ] || shift ;;
-    --memory=*) memory="${1#*=}"; shift ;;
-  esac
+# Its tools: the gateway, with the placeholder of its role's key. X-Agent is for the log.
+tell_tools() { # claude|pi branch
+  # shellcheck disable=SC2016
+  vm_run "$vm" sh -euc 'f="$HOME/.claude.json" note="$HOME/.claude/CLAUDE.md" more="{\"type\":\"http\"}"
+    [ "$1" = claude ] || { f="$HOME/.pi/agent/mcp.json" note="$HOME/.pi/agent/AGENTS.md" more="{\"exposure\":\"direct\"}"; }
+    mkdir -p "${f%/*}" "${note%/*}"; [ -s "$f" ] || echo "{}" > "$f"
+    jq --arg url "$2" --arg agent "$3" --argjson more "$more" ".mcpServers.tools = {url: \$url,
+      headers: {Authorization: \"Bearer \${BOX_MCP_KEY}\", \"X-Agent\": \$agent}} + \$more" "$f" > "$f.new"; mv "$f.new" "$f"
+    printf "\nFor the web there are the MCP tools of the server \"tools\": search, and reading a public page.\nThey run outside the box. curl and the like reach no site.\n" >> "$note"' \
+    sh "$1" "http://$VM_MAC:$mcp_port/mcp" "box/$id $2"
+}
+
+new() { # claude|pi [--memory SIZE] [--role ROLE] words...
+  local kind="$1" memory=4G role=implementer asked="" repo branch base dirty bundle reach logins url model registry registry_login more proxy_root; shift
+  while :; do
+    case "${1:-}" in
+      --memory) memory="${2:-}"; shift; [ $# -eq 0 ] || shift ;;
+      --memory=*) memory="${1#*=}"; shift ;;
+      --role) role="${2:-}" asked=1; shift; [ $# -eq 0 ] || shift ;;
+      --role=*) role="${1#*=}" asked=1; shift ;;
+      *) break ;;
+    esac
+  done
   case "$memory" in [1-9]*[GM]) ;; *) die "--memory takes a size, such as 8G" ;; esac
   one_message "$@"
   repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git repo"
   branch="$(git symbolic-ref --quiet --short HEAD)" || die "no branch is checked out here"
   base="$(git rev-parse --verify --quiet HEAD)" || die "$branch has no commits"
   settings_for "$kind"
+  if role_in_box "$role"; then
+    reach="$reach"$'\n'"$VM_MAC:$mcp_port"
+    logins="$logins"$'\n'"BOX_MCP_KEY $(role_login "$role") $VM_MAC authorization"
+  elif [ -n "$asked" ]; then die "no role $role for a box on this Mac (mcp-gateway status)"
+  else role="" && say "no mcp-gateway on this Mac, so no web search or other tools in the box (mcp-gateway setup)"; fi
   vm_ready
   vm_image_exists "$image" || die "no image yet, or it changed: box image"
   one_at_a_time
@@ -194,6 +220,8 @@ new() { # claude|pi [--memory SIZE] words...
   vm_drop_file "$vm" /in.bundle || true
   tell_agent "$kind" ||
     { vm_stop "$vm" || true; vm_delete "$vm" || true; rm -rf "${boxes:?}/$id"; die "this Mac's settings couldn't be put in the VM"; }
+  [ -z "$role" ] || tell_tools "$kind" "$branch" ||
+    { vm_stop "$vm" || true; vm_delete "$vm" || true; rm -rf "${boxes:?}/$id"; die "the box couldn't be told of the gateway"; }
   agent "$@"
 }
 
