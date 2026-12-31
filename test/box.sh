@@ -69,7 +69,10 @@ case "$1" in
     name="$1"; shift; [ "$1" = -- ] && shift
     [ "$(cat "$vm/$name/state" 2>/dev/null)" = Running ] || { echo "not running" >&2; exit 1; }
     case "$1" in
-      claude | pi) printf '%s\n' "$*" >> "$FAKE/agent"; exit 0 ;;
+      claude | pi)
+        printf '%s\n' "$*" >> "$FAKE/agent"
+        if [ -s "$FAKE/edit" ]; then f="$(cat "$FAKE/edit")"; { sed 1q "$f"; echo "# it's longer now, with a quote left open"; sed 1d "$f"; } > "$f.new"; cat "$f.new" > "$f"; fi
+        exit 0 ;;
       *) guest "$name" "$@" ;;
     esac ;;
 esac
@@ -163,6 +166,9 @@ talk; : > "$FAKE/agent"; run --resume "$id" "go on"
 is "resume starts it again, in its conversation" "$rc $(cat "$FAKE/agent")" "0 claude --dangerously-skip-permissions --resume $id go on"
 run --resume 11111111-1111-1111-1111-111111111111; is "an unknown id is refused" "$rc" 1
 run ls; has "ls shows it" "$out" "$id"
+# A pull can change box while one is open: here, while its agent runs.
+cp -R "$root/.bin" "$tmp/bin2"; echo "$tmp/bin2/box" > "$FAKE/edit"; box="$tmp/bin2/box"; run --resume "$id"
+is "box can be changed while it is open" "$rc $(printf '%s\n' "$out" | grep -c -e EOF -e syntax -e 'not found')" "0 0"
 ;;
 limits) # --- pi, memory, one at a time
 fresh; new_box pi --memory 8G hello

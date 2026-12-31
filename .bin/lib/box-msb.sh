@@ -63,3 +63,11 @@ vm_image_build() { # image recipe
   "$MSB" stop -q "$vm" >/dev/null 2>&1; "$MSB" rm -q "$vm" >/dev/null 2>&1
   return $rc
 }
+
+# Removes the images whose names start so, but this one. msb keeps any that a VM still needs.
+vm_images_drop() { # start image-to-keep
+  local n
+  "$MSB" snap ls --format json | jq -r '.[].name' | while read -r n; do
+    case "$n" in "$2") ;; "$1"*) "$MSB" snap rm -q --all "$n" >/dev/null 2>&1 </dev/null || true ;; esac
+  done
+}

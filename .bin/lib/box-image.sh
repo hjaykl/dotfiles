@@ -8,7 +8,8 @@ claude=2.1.358 pi=0.79.10
 echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl jq less procps ripgrep >/dev/null
+apt-get install -y -qq --no-install-recommends ca-certificates curl fd-find jq less procps ripgrep >/dev/null
+ln -s /usr/bin/fdfind /usr/local/bin/fd # pi looks for it by this name
 apt-get install -y -qq --no-install-recommends -t trixie-backports git >/dev/null
 rm -rf /var/lib/apt/lists/*
 git config --system init.defaultBranch main # as Apple's git has it

@@ -220,17 +220,24 @@ remove() {
   say "$id is deleted. Saved in $dir"
 }
 
-cmd="${1:-}"; [ $# -eq 0 ] || shift
-case "$cmd" in
-  claude | pi) new "$cmd" "$@" ;;
-  --resume) vm_ready; find_box "${1:-}"; shift; wake; agent "$@" ;;
-  ls) list ;;
-  pull) vm_ready; find_box "${1:-}"; pull ;;
-  rm) vm_ready; find_box "${1:-}"; remove ;;
-  image)
-    vm_ready
-    if vm_image_exists "$image"; then say "the image is up to date"; exit; fi
-    say "making the image, a minute or so"; vm_image_build "$image" "$lib/box-image.sh" || die "the image wasn't made"
-    ;;
-  *) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; [ -n "$cmd" ] && exit 2 || exit 0 ;;
-esac
+# A function, and `exit` on the line that calls it: bash reads a script as it goes, and
+# this file may be changed (a pull) while a box is open.
+main() {
+  local cmd="${1:-}"; [ $# -eq 0 ] || shift
+  case "$cmd" in
+    claude | pi) new "$cmd" "$@" ;;
+    --resume) vm_ready; find_box "${1:-}"; shift; wake; agent "$@" ;;
+    ls) list ;;
+    pull) vm_ready; find_box "${1:-}"; pull ;;
+    rm) vm_ready; find_box "${1:-}"; remove ;;
+    image)
+      vm_ready
+      if vm_image_exists "$image"; then say "the image is up to date"; exit; fi
+      one_at_a_time
+      say "making the image, a minute or so"; vm_image_build "$image" "$lib/box-image.sh" || die "the image wasn't made"
+      vm_images_drop box-image- "$image"
+      ;;
+    *) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; [ -n "$cmd" ] && exit 2 || exit 0 ;;
+  esac
+}
+main "$@"; exit
