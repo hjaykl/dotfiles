@@ -118,7 +118,16 @@ run --socket "$tmp/given.sock" -- sh -c "$(cat "$tmp/look.sh")" sh "$port" 127.0
 is "the socket given answers, and nothing else does" "$rc $out" "0 given: hello
 /run/box.sock
 looked"
-is "  and the Mac's web server saw nothing of it" "$(grep -c GET "$tmp/http") $(grep -c from-a-box "$tmp/http")" "1 0"
+# "Send, end, read": the client has ended its side long before the answer.
+cat > "$tmp/slow.js" <<'JS'
+require("net").createServer({ allowHalfOpen: true }, (c) => { let q = ""
+  c.on("error", () => {}).on("data", (d) => (q += d)).on("end", () => setTimeout(() => c.end(`slow: ${q}`), 2500)) }).listen(process.argv[2])
+JS
+node "$tmp/slow.js" "$tmp/slow.sock" & servers="$servers $!"; for i in $(seq 50); do [ ! -S "$tmp/slow.sock" ] || break; sleep 0.1; done
+web="$(grep -c GET "$tmp/http") $(grep -c from-a-box "$tmp/http")"
+run --socket "$tmp/slow.sock" -- node -e 'require("net").connect({ path: "/run/box.sock", allowHalfOpen: true }).on("data", (d) => process.stdout.write(d)).end("asked")'
+is "a slow answer arrives, though the asker has ended its side" "$rc $out" "0 slow: asked"
+is "  and the Mac's web server saw nothing of it" "$web" "1 0"
 run -- sh -c 'ls /run/box.sock; echo x | timeout 2 socat -t1 - VSOCK-CONNECT:2:5000; true' 2>/dev/null
 is "without --socket there is none" "$rc $out" "0 "
 ;;

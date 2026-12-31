@@ -75,8 +75,9 @@ find_box() { # ID or the start of one: sets id, vm
 guard() {
   code="" folder="" pack="" command_pid="" made=""
   trap over EXIT
-  trap 'code=129; exit' HUP; trap 'code=130; exit' INT; trap 'code=143; exit' TERM
+  signals_now
 }
+signals_now() { trap 'code=129; exit' HUP; trap 'code=130; exit' INT; trap 'code=143; exit' TERM; }
 unguard() { trap - EXIT HUP INT TERM; rm -rf "$pack"; }
 over() {
   local rc=$? is; trap '' HUP INT TERM
@@ -288,7 +289,7 @@ own_options() { # claude|pi|run words...
 }
 
 new() { # claude|pi words...
-  local kind="$1" repo branch base dirty reach logins url model registry registry_login more proxy_root is; shift
+  local kind="$1" repo branch base dirty reach logins url model registry registry_login more proxy_root is late; shift
   local memory socket given_id commit role asked used
   own_options "$kind" "$@"; shift "$used"
   one_message "$@"
@@ -311,9 +312,12 @@ new() { # claude|pi words...
   is="$(vm_state "$vm")" || die "msb can't say whether there is a box $id"
   [ "$is" = none ] || die "there is a box $id already"
   guard
-  # The folder is made by one caller only, should two give the same id.
-  (umask 077; mkdir -p "$boxes"; mkdir "$boxes/$id" 2>/dev/null) || die "there is, or was, a box $id already ($boxes/$id)"
+  # The folder is made by one caller only, should two give the same id, and `over` deletes
+  # it for that one only. A signal in between waits until it is known whose it is.
+  late=""; trap 'late=129' HUP; trap 'late=130' INT; trap 'late=143' TERM
+  (trap '' HUP INT TERM; umask 077; mkdir -p "$boxes"; mkdir "$boxes/$id" 2>/dev/null) || die "there is, or was, a box $id already ($boxes/$id)"
   folder="$boxes/$id"
+  signals_now; [ -z "$late" ] || { code="$late"; exit; }
   lock 0 || die "couldn't lock $folder"
   touch "$folder/making" # until it can be used; before `agent`, by which others find it
   pack="$folder/in"; mkdir "$pack"

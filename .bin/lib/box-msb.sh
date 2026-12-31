@@ -106,9 +106,10 @@ vm_run() { # vm words...: run it, with its output here
   "$MSB" exec --no-tty --no-stdin -u node -e HOME=/home/node "$vm" -- "$@"
 }
 # Puts the socket vm_create was given at /run/box.sock inside. After each start: msb
-# doesn't run it again. As root, so that the agent can't put another in its place.
+# doesn't run it again. As root, so that the agent can't put another in its place. -t: how
+# long an answer may take once the asker has ended its side; by itself socat gives it 0.5 s.
 vm_socket() { # vm
-  "$MSB" exec -q -d "$1" -- socat UNIX-LISTEN:/run/box.sock,fork,unlink-early,mode=666 VSOCK-CONNECT:2:5000 >/dev/null &&
+  "$MSB" exec -q -d "$1" -- socat -t 600 UNIX-LISTEN:/run/box.sock,fork,unlink-early,mode=666 VSOCK-CONNECT:2:5000 >/dev/null &&
     vm_run "$1" sh -c 'for i in $(seq 50); do [ ! -S /run/box.sock ] || exit 0; sleep 0.1; done; exit 1'
 }
 vm_drop_file() { "$MSB" exec --no-tty --no-stdin "$1" -- rm -f "$2"; } # vm path: as root, whose file it is

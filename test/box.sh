@@ -103,7 +103,13 @@ cat > "$tmp/bin/pgrep" <<'S'
 [ ! -s "$FAKE/pgrep" ] || exit "$(cat "$FAKE/pgrep")"
 exec /usr/bin/pgrep "$@"
 S
-chmod +x "$tmp/bin/sysctl" "$tmp/bin/dscacheutil" "$tmp/bin/pgrep"; : > "$FAKE/dns"; export PATH="$tmp/bin:$PATH"
+# The real one, but with $FAKE/hold-mkdir a box's folder is made and mkdir isn't done yet.
+cat > "$tmp/bin/mkdir" <<'S'
+#!/bin/sh
+/bin/mkdir "$@" || exit
+case "$*" in */box/*-*-*-*-*[0-9a-f]) while [ -e "$FAKE/hold-mkdir" ]; do sleep 0.05; done ;; esac
+S
+chmod +x "$tmp/bin/mkdir" "$tmp/bin/sysctl" "$tmp/bin/dscacheutil" "$tmp/bin/pgrep"; : > "$FAKE/dns"; export PATH="$tmp/bin:$PATH"
 echo 34359738368 > "$FAKE/memsize"
 # A token anything could leak from: the environment is where one would be.
 export CLAUDE_CODE_OAUTH_TOKEN="$token" AI_GATEWAY_API_KEY="$token"
@@ -401,9 +407,11 @@ run conversation "$id"; is "pi's" "$rc $out" '0 {"pi":1}'
 overlap) # --- While a box is being made, and several commands on one
 uuid=0d9c1d5e-1111-4222-8333-444455556666; id=$uuid; export TMPDIR="$tmp"
 left() { ls "$FAKE/vm" "$HOME/.local/state/box" 2>/dev/null | grep -v ':$' | grep .; ls -d "$tmp"/box-in.* 2>/dev/null; }
-making() { # signal-able: sets p; the VM is there, and the rest waits for $FAKE/hold-run to go
-  touch "$FAKE/hold-run"
+start_box() { # one that takes signals, INT too: sets p
   (cd "$repo" && exec python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv(sys.argv[1], sys.argv[1:])' "$box" claude --id $uuid hi) > "$tmp/made" 2>&1 </dev/null & p=$!
+}
+making() { # the VM is there, and the rest waits for $FAKE/hold-run to go
+  touch "$FAKE/hold-run"; start_box
   local i; for i in $(seq 100); do [ ! -d "$FAKE/vm/box-$uuid" ] || break; sleep 0.05; done
 }
 fresh; making; run ls --json; is "ls says it is being made" "$rc $(jq -r '.[].state' <<< "$out")" "0 making"
@@ -416,6 +424,14 @@ for sig in INT TERM HUP; do
   fresh; making; kill -$sig $p; sleep 0.2; rm "$FAKE/hold-run"; rc=0; wait $p || rc=$?
   case $sig in INT) want=130 ;; TERM) want=143 ;; HUP) want=129 ;; esac
   is "$sig while it is made: its code, and nothing left" "$rc $(left)" "$want "
+done
+for sig in INT TERM HUP; do
+  fresh; touch "$FAKE/hold-mkdir"; rm -f "$FAKE/hold-run"; start_box
+  for i in $(seq 100); do [ ! -d "$HOME/.local/state/box/$uuid" ] || break; sleep 0.05; done
+  kill -$sig $p; sleep 0.1; rm "$FAKE/hold-mkdir"; rc=0; wait $p || rc=$?
+  case $sig in INT) want=130 ;; TERM) want=143 ;; HUP) want=129 ;; esac
+  is "$sig just as its folder is made: its code, and nothing left" "$rc $(left)" "$want "
+  run claude --id $uuid hi; is "  and the id can be used" "$rc" 0
 done
 fresh; making; kill -KILL $p; wait $p 2>/dev/null; rm "$FAKE/hold-run"; sleep 0.3
 run conversation $uuid; is "one whose box was killed says so" "$rc $(grep -c 'never finished' <<< "$out") $(left)" "1 1 "
