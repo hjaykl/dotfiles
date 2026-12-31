@@ -26,9 +26,10 @@ vm_state() { # vm
 #   root:   a certificate file to believe besides the Mac's own, or empty
 #   socket: a Unix socket on the Mac that it may use (vm_socket), or empty
 #   environment: a NAME=value for all that runs in it, or empty
+#   browser: the one of its browser's gate (vm_browser), or empty
 # The root is for msb's own way out: inside, every certificate is msb's, so the VM needs
 # none of the Mac's (--trust-host-cas).
-vm_create() { # vm image memory sites logins file-to-copy path-inside root socket environment
+vm_create() { # vm image memory sites logins file-to-copy path-inside root socket environment browser
   local conf rules ports="" p rc=0; conf="$(mktemp "${TMPDIR:-/tmp}/box-login.XXXXXX")"
   vm_logins "$5" > "$conf"
   rules="$(printf '%s\n' "$4" | vm_rules)"
@@ -45,7 +46,7 @@ vm_create() { # vm image memory sites logins file-to-copy path-inside root socke
   set -m
   # shellcheck disable=SC2086
   "$MSB" run -q -d -n "$1" --from-snapshot "$2" -c 4 -m "$3" --root-disk 20G \
-    --net-default deny --net-rule "$rules" --tls-intercept $ports ${8:+--tls-upstream-ca-cert "$8"} ${9:+--vsock "$9:5000"} ${10:+-e "${10}"} \
+    --net-default deny --net-rule "$rules" --tls-intercept $ports ${8:+--tls-upstream-ca-cert "$8"} ${9:+--vsock "$9:5000"} ${10:+-e "${10}"} ${11:+--vsock "${11}:5001"} \
     --secret-conf "$conf" --log-level debug --copy-file "$6:$7" -- sleep infinity >/dev/null </dev/null &
   vm_creating=$!
   set +m
@@ -106,13 +107,24 @@ vm_run() { # vm words...: run it, with its output here
   local vm="$1"; shift
   "$MSB" exec --no-tty --no-stdin -u node -e HOME=/home/node "$vm" -- "$@"
 }
-# Puts the socket vm_create was given at /run/box.sock inside. After each start: msb
-# doesn't run it again. As root, so that the agent can't put another in its place. -t: how
-# long an answer may take once the asker has ended its side; by itself socat gives it 0.5 s.
-vm_socket() { # vm
-  "$MSB" exec -q -d "$1" -- socat -t 600 UNIX-LISTEN:/run/box.sock,fork,unlink-early,mode=666 VSOCK-CONNECT:2:5000 >/dev/null &&
-    vm_run "$1" sh -c 'for i in $(seq 50); do [ ! -S /run/box.sock ] || exit 0; sleep 0.1; done; exit 1'
+# Puts the socket vm_create was given at /run/box.sock inside, and its browser's at
+# /run/browser.sock. After each start: msb doesn't run it again. As root, so that the agent
+# can't put another in its place. -t: how long an answer may take once the asker has ended
+# its side; by itself socat gives it 0.5 s. The browser's takes many connections at once.
+vm_socket() { vm_listen "$1" /run/box.sock 5000; } # vm
+vm_browser() { vm_listen "$1" /run/browser.sock 5001; } # vm
+vm_listen() { # vm path port
+  "$MSB" exec -q -d "$1" -- socat -t 600 "UNIX-LISTEN:$2,fork,unlink-early,mode=666,backlog=128" "VSOCK-CONNECT:2:$3" >/dev/null &&
+    vm_run "$1" sh -c "for i in \$(seq 50); do [ ! -S $2 ] || exit 0; sleep 0.1; done; exit 1"
 }
+# Puts files of the Mac in a folder of the VM, as root's, for all to read and run.
+vm_put() { # vm folder files...
+  local vm="$1" dir="$2" f; shift 2
+  "$MSB" exec --no-tty --no-stdin "$vm" -- mkdir -p "$dir" || return 1
+  for f in "$@"; do "$MSB" cp -q "$f" "$vm:$dir/${f##*/}" >/dev/null || return 1; done
+  "$MSB" exec --no-tty --no-stdin "$vm" -- chmod -R a+rX,go-w "$dir"
+}
+vm_command() { "$MSB" exec --no-tty --no-stdin "$1" -- sh -c 'chmod 755 "$1"; ln -sfn "$1" "/usr/local/bin/$2"' sh "$2" "$3"; } # vm path name
 vm_drop_file() { "$MSB" exec --no-tty --no-stdin "$1" -- rm -f "$2"; } # vm path: as root, whose file it is
 vm_terminal() { # vm folder words...: run it in this terminal
   local vm="$1" dir="$2"; shift 2

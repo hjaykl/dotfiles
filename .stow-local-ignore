@@ -34,3 +34,6 @@ _darcs
 
 # A small server and its packages (see board/README.md), run from here, not for $HOME.
 ^/board$
+
+# The browser on this Mac for boxes (see box-browser/README.md): packages, run from here.
+^/box-browser$

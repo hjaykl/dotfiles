@@ -81,7 +81,7 @@ case "$1" in
         # $FAKE/short: "BYTES word": a command with that word in it gives that many bytes, and exit 0.
         read -r bytes word < "$FAKE/short" 2>/dev/null || word=""
         if [ -n "$word" ]; then case "$*" in *"$word"*) guest "$name" "$@" | { head -c "$bytes"; cat >/dev/null; }; exit 0 ;; esac; fi
-        case "$*" in *"[ ! -S /run/box.sock ]"*) exit 0 ;; esac
+        case "$*" in *"[ ! -S /run/"*".sock ]"*) exit 0 ;; esac
         guest "$name" "$@" ;;
     esac ;;
 esac
@@ -436,6 +436,15 @@ rm -rf "$FAKE/vm/box-$id"; run claude --id "$id" hi; is "a deleted one's too, wh
 for words in "--id nope" "--id" "--commit HEAD" "--socket $tmp/none" "--socket"; do
   : > "$FAKE/calls"; run claude $words; is "refused: $words" "$rc $(grep -c '^<run>' "$FAKE/calls")" "1 0"
 done
+# Its browser's gate can't start here, as this HOME has no browser: test/box-browser.sh has the real thing.
+if [ -x "$root/box-browser/keep" ]; then
+  fresh; new_box claude --mac-browser --memory 6G hi
+  is "--mac-browser: a socket of the box's own" "$rc $(grep -o '<--vsock><[^>]*>' "$FAKE/calls")" "0 <--vsock><$HOME/.local/state/box/$id/browser.sock:5001>"
+  is "  the agent is told how to use it" "$(grep -c 'mac-browser npm run browser' "$g/home/node/.claude/CLAUDE.md")" 1
+  has "  without a browser on the Mac it says so, and the agent works" "$out $(cat "$FAKE/agent")" "there is none in the box"
+  run --resume "$id"; is "  and it is there again after a start" "$rc $(grep -c '<socat>.*browser.sock' "$FAKE/calls")" "0 2"
+  : > "$FAKE/calls"; run run --mac-browser -- true; is "  a command doesn't start without the one it asked for" "$rc $(vm)" "125 kept"
+else echo "skip --mac-browser: npm ci in box-browser"; fi
 fresh; new_box claude; talk; echo '{"said":"more"}' >> "$g/home/node/.claude/projects/-work-repo/$id.jsonl"
 json() { run ls --json; jq -r --arg id "$id" ".[] | select(.id == \$id) | $1" <<< "$out"; }
 is "ls --json" "$(json '"\(.state) \(.attached) \(.agent) \(.branch) \(.repo) \(.base)"')" "stopped false claude main $repo $(git -C "$repo" rev-parse HEAD)"

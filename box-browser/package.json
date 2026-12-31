@@ -1,0 +1,12 @@
+{
+  "name": "box-browser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "cc -O2 -Wall -Wextra -o keep keep.c && playwright-core install chromium-headless-shell"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1",
+    "ws": "8.18.3"
+  }
+}

@@ -1,0 +1,47 @@
+(version 1)
+; A browser for a box, and Playwright's server for it. Everything is refused but what is listed.
+(deny default)
+; This session's own name, which nothing answers to: by it keep.c knows the session's processes.
+(allow mach-lookup (global-name (param "MARK")))
+
+(allow process-fork)
+(allow process-exec (literal (param "NODE")) (subpath (param "BROWSER")))
+(allow process-info* signal mach-priv-task-port (target same-sandbox))
+(allow sysctl-read system-info)
+(allow ipc-posix-shm* ipc-posix-sem*)
+
+; Files. It writes in its own folder and in its box's store of finished shaders. It reads the system,
+; node, the browser and this program: nothing of the person's.
+(allow file-read* (literal "/") (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share")
+  (subpath "/Library/Fonts") (subpath "/Library/Apple") (subpath "/private/var/db/timezone")
+  (subpath "/private/var/db/dyld") (literal "/private/etc/localtime")
+  (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random") (literal "/dev/zero")
+  (literal (param "NODE")) (subpath (param "BROWSER")) (subpath (param "PROGRAM")))
+(allow file-read* file-write* (subpath (param "OWN")) (subpath (param "CACHE")) (subpath (param "TEMP")))
+(allow file-write-data file-ioctl (literal "/dev/null"))
+; Whether something is there, on the way to those and nowhere else.
+(allow file-read-metadata (literal "/tmp") (literal "/var") (literal "/etc") (literal "/private")
+  (literal "/private/var") (literal "/private/etc") (literal "/usr") (literal "/Library")
+  (path-ancestors (param "NODE")) (path-ancestors (param "BROWSER")) (path-ancestors (param "PROGRAM"))
+  (path-ancestors (param "OWN")) (path-ancestors (param "CACHE")) (path-ancestors (param "TEMP")))
+
+; Its one way out, the gate's proxy, which leads into the box; and the port the gate reaches Playwright on.
+(allow network-outbound (remote ip (param "PROXY")))
+(allow network-bind network-inbound (local ip "localhost:*"))
+(allow system-socket)
+
+; The graphics card, and what turns its shaders into programs.
+(allow iokit-open (iokit-user-client-class "IOSurfaceRootUserClient")
+  (iokit-user-client-class "AGXDeviceUserClient") (iokit-user-client-class "AGXSharedUserClient"))
+(allow iokit-get-properties)
+(allow mach-lookup (global-name "com.apple.MTLCompilerService") (xpc-service-name "com.apple.MTLCompilerService"))
+; Where Metal keeps the finished ones: without it a page of house took 9 s to be ready, and not 0.3.
+(allow mach-lookup (global-name "com.apple.bsd.dirhelper"))
+
+; Between the browser's own processes, then fonts and what every program asks for.
+(allow mach-register)
+(allow mach-lookup (global-name-regex #"^org\.chromium\.") (global-name-regex #"^com\.google\.")
+  (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer") (global-name "com.apple.FontServer")
+  (global-name "com.apple.system.logger") (global-name "com.apple.system.notification_center")
+  (global-name "com.apple.system.opendirectoryd.libinfo"))
+(allow user-preference-read (preference-domain "kCFPreferencesAnyApplication") (preference-domain "com.google.chrome.for.testing"))

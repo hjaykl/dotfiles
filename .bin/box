@@ -19,6 +19,8 @@
 #                     of image; their version: lib/box-browsers.sh)
 #   --socket PATH     one Unix socket of this Mac, which is /run/box.sock inside; nothing else
 #                     of the Mac is. A box keeps it: PATH has to be there again when it is resumed.
+#   --mac-browser     a browser on this Mac's graphics card, which reaches this box and nothing
+#                     else: in the box, `mac-browser npm run browser` (box-browser/README.md)
 #   --role reviewer   (claude, pi) what the gateway lets it use; implementer without it
 #   --id UUID         (claude, pi) the new box's id, where the caller has to know it
 #   --commit REV      (run) in place of HEAD
@@ -50,10 +52,13 @@ me="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" # as called (~/.bin/box): R
 lib="$(dirname "$(readlink -f "$0")")/lib"
 # shellcheck source=lib/box-msb.sh
 . "$lib/box-msb.sh"
+# shellcheck source=lib/node-path.sh
+. "$lib/node-path.sh" # for the browser's gate
 # shellcheck source=lib/box-settings.sh
 . "$lib/box-settings.sh"
 # shellcheck source=lib/mcp-gateway-env.sh
 . "$lib/mcp-gateway-env.sh"
+browser_home="$(dirname "$(dirname "$lib")")/box-browser"
 boxes="${XDG_STATE_HOME:-$HOME/.local/state}/box"
 BOX_BASE_IMAGE=node:24-trixie-slim
 image="box-image-$({ echo "$BOX_BASE_IMAGE"; cat "$lib/box-image.sh"; } | shasum -a 256 | cut -c1-12)"
@@ -78,7 +83,7 @@ find_box() { # ID or the start of one: sets id, vm
 # While a VM is being made, and for as long as a `box run` lasts: every way out of here
 # deletes it, but for a SIGKILL (leftovers).
 guard() {
-  code="" folder="" pack="" command_pid="" made=""
+  code="" folder="" pack="" command_pid="" made="" gate_pid=""
   trap over EXIT
   signals_now
 }
@@ -89,6 +94,7 @@ over() {
   rc="${code:-$rc}"
   [ -z "${vm_creating:-}" ] || wait "$vm_creating" || true
   [ -z "$command_pid" ] || kill "$command_pid" 2>/dev/null || true
+  gate_end
   [ -z "$pack" ] || rm -rf "$pack"
   if [ -n "$made" ]; then
     is="$(vm_state "$vm")" || is=unknown
@@ -130,6 +136,7 @@ wake() {
   vm_start "$vm" 9>&- || die "$id didn't start$([ ! -f "$boxes/$id/logins" ] || login_hint "$(known logins)")"
   started=1
   [ ! -f "$boxes/$id/socket" ] || vm_socket "$vm" || { sleep_again; die "$id's socket couldn't be put in it"; }
+  [ ! -f "$boxes/$id/browser" ] || vm_browser "$vm" || { sleep_again; die "$id's browser couldn't be put in it"; }
 }
 sleep_again() { [ "$started" = 0 ] || vm_stop "$vm" || say "$id is still running"; started=0; }
 
@@ -174,6 +181,28 @@ nobody_in() {
   case $rc in 0) die "an agent is still at work in $id: end it first" ;; 1) ;; *) die "couldn't tell whether an agent is in $id, so it is left as it is" ;; esac
 }
 
+# The Mac's side of a box's browser, for as long as an agent or a command is in the box. It sees
+# by itself when this process is gone. Its files go in each time, as they have to be of one age.
+gate_pid=""
+gate_check() { # before there is a box
+  command -v node >/dev/null || die "--mac-browser needs node on this Mac"
+  [ -x "$browser_home/keep" ] && [ -d "$browser_home/node_modules" ] || die "--mac-browser isn't set up on this Mac: cd $browser_home && npm ci"
+}
+gate_start() { # socket log store [--throwaway]
+  (gate_check) || return 1
+  rm -f "$1"
+  node "$browser_home/gate.mjs" --socket "$1" --log "$2" --store "$3" ${4:+"$4"} </dev/null >/dev/null 9>&- &
+  gate_pid=$!
+  while [ ! -S "$1" ]; do kill -0 "$gate_pid" 2>/dev/null || { gate_pid=""; return 1; }; sleep 0.05; done
+  vm_put "$vm" /opt/mac-browser "$browser_home"/vm/*.mjs && vm_command "$vm" /opt/mac-browser/mac-browser.mjs mac-browser
+}
+gate_end() {
+  [ -n "$gate_pid" ] || return 0
+  kill "$gate_pid" 2>/dev/null || true
+  wait "$gate_pid" 2>/dev/null || true
+  gate_pid=""
+}
+
 # Tells the terminal how to bring this back (OSC 7577; the trust rule is in Rex's
 # init.lua). Rex ties it to this process, so box stays for as long as the agent runs.
 b64() { printf %s "$1" | base64 | tr -d '\n'; }
@@ -200,11 +229,14 @@ until_attached() {
 # In this terminal until the agent ends. A closed tab ends box and not the VM.
 agent() { # words for the agent...
   local flag=--session-id kind rc=0 no watcher attaching; kind="$(known agent)"
+  if [ -f "$boxes/$id/browser" ]; then
+    gate_start "$boxes/$id/browser.sock" "$boxes/$id/browser.log" "$id" || say "the browser on this Mac didn't start, so there is none in the box"
+  fi
   report
   # msb's log is noisy and keeps its last 40 MB: read it each minute, not only at the end.
   (while sleep 60 && kill -0 $$; do keep_blocked; done) </dev/null >/dev/null 2>&1 9>&- &
   watcher=$!
-  trap 'kill $watcher 2>/dev/null; exit 129' HUP TERM
+  trap 'kill $watcher $gate_pid 2>/dev/null; exit 129' HUP TERM
   if [ "$kind" = claude ]; then
     # Claude refuses --session-id for a conversation there is, and --resume for none.
     if vm_run "$vm" sh -c 'ls /home/node/.claude/projects/*/"$1".jsonl' sh "$id" >/dev/null 2>&1; then flag=--resume; fi
@@ -215,6 +247,7 @@ agent() { # words for the agent...
     vm_terminal "$vm" /work/repo pi --approve --session-id "$id" "$@" || rc=$?
   fi
   kill $watcher $attaching 2>/dev/null || true
+  gate_end
   lock 60 || true # someone may be reading in it
   vm_stop "$vm" || say "$id is still running"
   no="$(keep_blocked | awk '{ printf "%s%s", s, $0; s = ", " }')"
@@ -282,15 +315,23 @@ tell_browsers() {
     certutil -d "sql:$d" -A -t C,, -n box -i /.msb/tls/ca.pem'
 }
 
-# Reads box's own options, which come first. Sets memory socket given_id commit role browsers asked
+# And of its browser on the Mac.
+tell_mac_browser() { # claude|pi
+  # shellcheck disable=SC2016
+  vm_run "$vm" sh -euc 'note="$HOME/.claude/CLAUDE.md"; [ "$1" = claude ] || note="$HOME/.pi/agent/AGENTS.md"; mkdir -p "${note%/*}"
+    printf "\nPages that need a real graphics card (WebGL, WebGPU, frame times): \`mac-browser COMMAND\`, such as\n\`mac-browser npm run browser\`. Playwright in that command gets a Chromium on the Mac, which reaches this\nbox only. \`mac-browser --help\` has the rest. Close it when you are done: others wait for the card.\n" >> "$note"' sh "$1"
+}
+
+# Reads box's own options, which come first. Sets memory socket given_id commit role browsers mac_browser asked
 # (whether it was given a role), and used: how many words they were.
 own_options() { # claude|pi|run words...
   local kind="$1" name value n; shift
-  memory=4G socket="" given_id="" commit="" role=implementer browsers="" asked="" used=0
+  memory=4G socket="" given_id="" commit="" role=implementer browsers="" mac_browser="" asked="" used=0
   while :; do
     name="${1:-}"
     case "$name" in
       --browsers) browsers=1; shift; used=$((used + 1)); continue ;;
+      --mac-browser) mac_browser=1; shift; used=$((used + 1)); continue ;;
       --memory=* | --socket=* | --id=* | --commit=* | --role=*) value="${name#*=}" name="${name%%=*}" n=1 ;;
       --memory | --socket | --id | --commit | --role) value="${2:-}" n=2; [ $# -ge 2 ] || die "$name takes a value" ;;
       *) break ;;
@@ -307,6 +348,7 @@ own_options() { # claude|pi|run words...
     esac
   done
   case "$memory" in [1-9]*[GM]) ;; *) die "--memory takes a size, such as 8G" ;; esac
+  [ -z "$mac_browser" ] || gate_check
   [ -n "$socket" ] || return 0
   case "$socket" in /*) ;; *) socket="$PWD/$socket" ;; esac
   case "$socket" in *:*) die "--socket: msb can't take a path with a colon" ;; esac
@@ -315,7 +357,7 @@ own_options() { # claude|pi|run words...
 
 new() { # claude|pi words...
   local mcp_url mcp_site mcp_host kind="$1" repo branch base dirty reach logins url model registry registry_login more proxy_root is late; shift
-  local memory socket given_id commit role browsers environment="" asked used
+  local memory socket given_id commit role browsers mac_browser environment="" asked used
   own_options "$kind" "$@"; shift "$used"
   one_message "$@"
   repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git repo"
@@ -355,9 +397,10 @@ new() { # claude|pi words...
   echo "$repo" > "$folder/repo"; echo "$branch" > "$folder/branch"; echo "$base" > "$folder/base"
   echo "$logins" > "$folder/logins" # their names, for login_hint
   [ -z "$socket" ] || echo "$socket" > "$folder/socket"
+  [ -z "$mac_browser" ] || touch "$folder/browser"
   echo "$kind" > "$folder/agent"
   made=1
-  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" 9>&- ||
+  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" "${mac_browser:+$folder/browser.sock}" 9>&- ||
     die "the VM didn't start$(login_hint "$logins")"
   # An ordinary clone. Its origin is a path that isn't there, whose name says why.
   # shellcheck disable=SC2016
@@ -369,6 +412,7 @@ new() { # claude|pi words...
   vm_drop_file "$vm" /in.bundle || true
   [ -z "$socket" ] || vm_socket "$vm" || die "the socket couldn't be put in the VM"
   [ -z "$browsers" ] || tell_browsers || die "the browsers couldn't be set up in the VM"
+  [ -z "$mac_browser" ] || { vm_browser "$vm" && tell_mac_browser "$kind"; } || die "the browser couldn't be put in the VM"
   tell_agent "$kind" || die "this Mac's settings couldn't be put in the VM"
   [ -z "$role" ] || tell_tools "$kind" "$branch" || die "the box couldn't be told of the gateway"
   rm "$folder/making"
@@ -379,7 +423,7 @@ new() { # claude|pi words...
 # One command in a VM of its own. The code is the command's, or 125 where it is box that failed.
 command_in() { # words...
   local repo sha dirty reach logins url model registry registry_login more proxy_root rc=0 no
-  local memory socket given_id commit role browsers environment="" asked used
+  local memory socket given_id commit role browsers mac_browser environment="" asked used
   guard; die_code=125 code=125 vm="box-run-$$-$RANDOM"
   own_options run "$@"; shift "$used"
   case "${1:-}" in --) shift ;; -*) die "box run has no option $1. The command goes after --" ;; esac
@@ -404,7 +448,7 @@ command_in() { # words...
     die "couldn't pack $sha"
   chmod 644 "$pack/bundle"
   made=1
-  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" ||
+  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" "${mac_browser:+$pack/browser.sock}" ||
     die "the VM didn't start$([ -z "$logins" ] || login_hint "$logins")"
   # shellcheck disable=SC2016
   vm_run "$vm" sh -euc 'git init -q /work/repo; cd /work/repo
@@ -414,6 +458,10 @@ command_in() { # words...
   vm_drop_file "$vm" /in.bundle || true
   [ -z "$socket" ] || vm_socket "$vm" || die "the socket couldn't be put in the VM"
   [ -z "$browsers" ] || tell_browsers || die "the browsers couldn't be set up in the VM"
+  if [ -n "$mac_browser" ]; then
+    mkdir -p "$boxes"
+    vm_browser "$vm" && gate_start "$pack/browser.sock" "$boxes/browser.log" "$vm" --throwaway || die "the browser on this Mac didn't start"
+  fi
   tell_agent run || die "this Mac's settings couldn't be put in the VM"
 
   # In the background: bash acts on a signal during `wait`, but only after a command in
@@ -532,6 +580,8 @@ remove() {
 
   vm_stop "$vm" || die "$id didn't stop, and is kept"
   vm_delete "$vm" || die "msb didn't delete $id"
+  # Its browser's finished shaders (box-browser/sandbox.mjs).
+  [ ! -f "$dir/browser" ] || rm -rf "$(getconf DARWIN_USER_CACHE_DIR)/box-browser-$id" "$(getconf DARWIN_USER_TEMP_DIR)/box-browser-$id" "$dir/browser.sock"
   say "$id is deleted. Saved in $dir"
 }
 

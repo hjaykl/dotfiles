@@ -141,6 +141,14 @@ if [ "$(uname -m)" = arm64 ] && [ "$("$HOME/.microsandbox/bin/msb" --version 2>/
   rm -rf "$msb_tmp"
 fi
 
+# --- The browser for boxes (box --mac-browser: this Mac's graphics card, for a box) ---
+# Its packages, its supervisor (cc, from Apple's command line tools) and the headless
+# browser that goes with its Playwright. box-browser/README.md says what it is.
+if [ "$(uname -m)" = arm64 ]; then
+  echo "==> Installing the browser for boxes..."
+  (cd "$DOTFILES_DIR/box-browser" && npm ci --no-audit --no-fund)
+fi
+
 # --- agentgateway (mcp-gateway: one address for every agent's MCP tools) ---
 # On a Mac that uses a gateway elsewhere ("gateway" in ~/.config/mcp-gateway/local.json)
 # the setup only makes this Mac's keys and tells the agents; it needs no search key.

@@ -21,3 +21,7 @@
 
 # The dispatcher's profiles: on the mini a link into the jobs repo (~/Dev/jobs), per machine
 .config/agents/profiles.json
+
+# The browser for boxes: its supervisor is built, and its packages come, by npm ci there.
+/box-browser/node_modules/
+/box-browser/keep
