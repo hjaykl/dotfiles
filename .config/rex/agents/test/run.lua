@@ -74,6 +74,14 @@ check("pi answer", lib.final_answer(jl{
   '{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"Final"}]}}',
 }, pi_entry), "Final")
 
+-- An agent in a box, by its resume record.
+local id = "991f9976-f51d-4ba0-a4b2-ace7e7af60f9"
+check("box: its record", lib.box_id({ "/h/.bin/box", "--resume", id }), id)
+check("box: not claude's", lib.box_id({ "claude", "--resume", id }), nil)
+check("box: no path for an id", lib.box_id({ "/h/.bin/box", "--resume", "../../../../../../../etc/passwd-------" }), nil)
+check("box: nor another command", lib.box_id({ "/h/.bin/box", "rm", id }), nil)
+check("box: no record", lib.box_id(nil), nil)
+
 -- CI summary.
 check("ci none", lib.ci_summary({}), nil)
 check("ci pass", lib.ci_summary({ { status = "COMPLETED", conclusion = "SUCCESS" } }), "pass")

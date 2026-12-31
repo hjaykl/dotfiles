@@ -24,9 +24,10 @@ vm_state() { # vm
 #   sites:  "host:port" a line, with " private" after one that may be on a private address
 #   logins: "variable name-in-the-store host headers" a line
 #   root:   a certificate file to believe besides the Mac's own, or empty
+#   socket: a Unix socket on the Mac that it may use (vm_socket), or empty
 # The root is for msb's own way out: inside, every certificate is msb's, so the VM needs
 # none of the Mac's (--trust-host-cas).
-vm_create() { # vm image memory sites logins file-to-copy path-inside root
+vm_create() { # vm image memory sites logins file-to-copy path-inside root socket
   local conf rules ports="" p rc=0; conf="$(mktemp "${TMPDIR:-/tmp}/box-login.XXXXXX")"
   vm_logins "$5" > "$conf"
   rules="$(printf '%s\n' "$4" | vm_rules)"
@@ -37,10 +38,18 @@ vm_create() { # vm image memory sites logins file-to-copy path-inside root
   case "$rules" in *deny@*) ports="$ports --no-dns-rebind-protection" ;; esac
   # Port and interception both matter: without them a refused address looks open.
   # The debug log is the only place 0.8.7 writes what it refused (vm_blocked).
+  # In a process group of its own, so that a Ctrl-C or a closed tab doesn't reach it: cut
+  # short while it copies the image, msb leaves a half-made VM of another name
+  # (archive-stage-…). Who is interrupted waits for vm_creating, and deletes after that.
+  set -m
   # shellcheck disable=SC2086
   "$MSB" run -q -d -n "$1" --from-snapshot "$2" -c 4 -m "$3" --root-disk 20G \
-    --net-default deny --net-rule "$rules" --tls-intercept $ports ${8:+--tls-upstream-ca-cert "$8"} \
-    --secret-conf "$conf" --log-level debug --copy-file "$6:$7" -- sleep infinity >/dev/null || rc=$?
+    --net-default deny --net-rule "$rules" --tls-intercept $ports ${8:+--tls-upstream-ca-cert "$8"} ${9:+--vsock "$9:5000"} \
+    --secret-conf "$conf" --log-level debug --copy-file "$6:$7" -- sleep infinity >/dev/null </dev/null &
+  vm_creating=$!
+  set +m
+  wait "$vm_creating" || rc=$?
+  vm_creating=""
   rm -f "$conf"; return $rc
 }
 
@@ -58,6 +67,7 @@ vm_rules() { # sites on stdin
 
 # msb's description of logins (vm_create's), each as a name in its store.
 vm_logins() { # logins
+  [ -n "$1" ] || echo '{}' # an empty file is an error to msb
   printf '%s\n' "$1" | while read -r variable login host headers; do
     [ -n "$variable" ] || continue
     printf '%s:\n  value:\n    store: %s\n  allow: [%s]\n  substitution:\n    headers: true\n    header_fields: [%s]\n' \
@@ -88,11 +98,18 @@ vm_login_how() { printf '%s secret set %s' "$MSB" "$1"; }
 
 vm_start() { "$MSB" start -q "$1" >/dev/null; }
 vm_stop() { "$MSB" stop -q "$1" >/dev/null; }
+vm_kill() { "$MSB" rm -q -f "$1" >/dev/null; } # stops and deletes it, whatever runs in it
 vm_delete() { "$MSB" rm -q "$1" >/dev/null; }
 
 vm_run() { # vm words...: run it, with its output here
   local vm="$1"; shift
   "$MSB" exec --no-tty --no-stdin -u node -e HOME=/home/node "$vm" -- "$@"
+}
+# Puts the socket vm_create was given at /run/box.sock inside. After each start: msb
+# doesn't run it again. As root, so that the agent can't put another in its place.
+vm_socket() { # vm
+  "$MSB" exec -q -d "$1" -- socat UNIX-LISTEN:/run/box.sock,fork,unlink-early,mode=666 VSOCK-CONNECT:2:5000 >/dev/null &&
+    vm_run "$1" sh -c 'for i in $(seq 50); do [ ! -S /run/box.sock ] || exit 0; sleep 0.1; done; exit 1'
 }
 vm_drop_file() { "$MSB" exec --no-tty --no-stdin "$1" -- rm -f "$2"; } # vm path: as root, whose file it is
 vm_terminal() { # vm folder words...: run it in this terminal

@@ -9,6 +9,9 @@
 -- An agent is a terminal pane whose foreground program is one of KNOWN, or
 -- that reports program status (OSC 7501) as one. Claude Code reports status
 -- and resume (OSC 7577) itself; pi does through ~/.pi/agent/extensions/rex.ts.
+-- One in a VM (~/.bin/box) reports its status through it, but the program in
+-- front is box, which reports `box --resume <id>`: M.box_of goes by that, and
+-- box's own note says which agent it is.
 --
 -- Used from outside this folder, by name: the board's runner
 -- (~/Dev/board-screen, its rex/*.lua) loads this file from
@@ -68,15 +71,38 @@ function M.foreground(session_id, block_id)
   return p and p.foreground
 end
 
+-- The box a resume record's command goes back into, or nil.
+function M.box_id(command)
+  local c = command or {}
+  local id = M.basename(c[1]) == "box" and c[2] == "--resume" and c[3] or nil
+  return id and #id == 36 and id:match("^[0-9a-f-]+$") or nil
+end
+
+-- The box whose agent is in the pane: { id, agent }, or nil. The record goes
+-- when box ends, so an old one can't name what runs there now.
+function M.box_of(session_id, block_id)
+  local r = bcall("program_resume_records", { session_id = session_id, block_id = block_id })
+  for _, rec in ipairs(r and r.records or {}) do
+    local id = rec.chosen and M.box_id(rec.command)
+    if id then
+      local note = M.read_file((os.getenv("XDG_STATE_HOME") or (HOME .. "/.local/state")) .. "/box/" .. id .. "/agent")
+      local agent = (note or ""):match("^%w+")
+      return M.KNOWN[agent] and { id = id, agent = agent } or nil
+    end
+  end
+  return nil
+end
+
 -- The agent a pane runs ("claude", "pi", …), or nil. `fg` saves a call when
--- the foreground process is already known.
+-- the foreground process is already known; with only that, one in a box isn't seen.
 function M.detect_agent(session_id, block_id, fg)
   fg = fg or M.foreground(session_id, block_id)
   if not fg then return nil end
   for _, n in ipairs{ M.basename(fg.argv0), M.basename(fg.name) } do
     if M.KNOWN[n] then return n end
   end
-  return nil
+  local box = block_id and M.box_of(session_id, block_id)
+  return box and box.agent or nil
 end
 
 -- The pane's most urgent status record, or nil.
@@ -142,7 +168,8 @@ end
 
 -- Every agent pane in `session_id` (or in every session):
 --   { session_id, session, window_id, tab, block_id, agent, cwd,
---     state?, msg?, resume? }
+--     state?, msg?, resume?, box? }
+-- box: the id of the box it is in (its cwd is where box was started).
 -- In tab order. `opts.resume` adds each pane's resume record.
 function M.agents(session_id, opts)
   opts = opts or {}
@@ -172,6 +199,7 @@ function M.agents(session_id, opts)
             cwd = fg and fg.cwd or nil,
             state = st and st.state or nil, msg = st and st.msg or nil, since = st and st.updated_at or nil,
             resume = opts.resume and M.resume(sid, b.block_id) or nil,
+            box = (M.box_of(sid, b.block_id) or {}).id,
             _order = (order[b.window_id] or 999),
           }
         end
@@ -326,17 +354,17 @@ end
 
 -- What is typed into the agent's prompt ("" when nothing; nil and why when that
 -- can't be told). pi says so itself (rex.ts keeps a flag file while its editor
--- has text); Claude Code's prompt box is read off the screen. Other agents:
--- always "".
+-- has text); Claude Code's prompt box is read off the screen, and so is that of
+-- a pi in a box, whose file would be in there. Other agents: always "".
 function M.draft(session_id, block_id, agent)
   if not agent then
     local p, err = bcall("process", { session_id = session_id, block_id = block_id })
     if not p then return nil, reason(err) end
     agent = M.detect_agent(session_id, block_id, p.foreground)
   end
-  if agent == "pi" then
+  if agent == "pi" and not M.box_of(session_id, block_id) then
     return M.read_file(M.DRAFT_DIR .. "/" .. M.uuid(block_id)) and "(typing in pi)" or ""
-  elseif agent == "claude" then
+  elseif agent == "claude" or agent == "pi" then
     local vt, err = M.screen(session_id, block_id)
     if not vt then return nil, err end
     return M.prompt_box_text(vt)
@@ -408,10 +436,13 @@ function M.sent_at(block_id)
   return (M.read_file(M.SENT_DIR .. "/" .. M.uuid(block_id)) or ""):match("^(%S+)")
 end
 
--- { agent, id, cwd } of the conversation running in the pane, from its
--- resume record (claude --resume <id>, pi --session <id>).
+-- { agent, id, cwd, box? } of the conversation running in the pane, from its
+-- resume record (claude --resume <id>, pi --session <id>, box --resume <id>:
+-- box is true, and the id is the box's and the conversation's alike).
 function M.conversation(session_id, block_id)
   local r = bcall("program_resume_records", { session_id = session_id, block_id = block_id })
+  local box = M.box_of(session_id, block_id)
+  if box then return { agent = box.agent, id = box.id, box = true } end
   for _, rec in ipairs(r and r.records or {}) do
     if rec.chosen then
       local c = rec.command or {}
@@ -469,10 +500,20 @@ function M.final_answer(text, entry)
   return #parts > 0 and table.concat(parts, "\n\n") or nil
 end
 
+-- The last lines of the conversation of an agent in a box, which box reads out of
+-- it, also while the agent works. Rex's server may not have Homebrew on its PATH.
+M.BOX = HOME .. "/.bin/box"
+local function boxed(conv)
+  local r = rex.exec({ M.BOX, "conversation", conv.id, "-n", "400" },
+    { timeout = 10, env = { PATH = "/opt/homebrew/bin:" .. (os.getenv("PATH") or "/usr/bin:/bin") } })
+  return r and r.ok and r.stdout or nil
+end
+
 -- Claude Code: ~/.claude/projects/<cwd with / and . as ->/<id>.jsonl.
 local function claude_answer(conv)
   local dir = (conv.cwd or ""):gsub("[/.]", "-")
-  local text = tail(HOME .. "/.claude/projects/" .. dir .. "/" .. conv.id .. ".jsonl")
+  local text
+  if conv.box then text = boxed(conv) else text = tail(HOME .. "/.claude/projects/" .. dir .. "/" .. conv.id .. ".jsonl") end
   return M.final_answer(text, function(o)
     if o.type ~= "assistant" and o.type ~= "user" then return nil end
     local m = o.message or {}
@@ -483,15 +524,17 @@ end
 
 -- pi: ~/.pi/agent/sessions/<folder>/<time>_<id>.jsonl.
 local function pi_answer(conv)
+  local entry = function(o)
+    if o.type ~= "message" then return nil end
+    local m = o.message or {}
+    return m.role, m.content
+  end
+  if conv.box then return M.final_answer(boxed(conv), entry) end
   local r = rex.exec({ "/bin/sh", "-c", 'ls "$1"/*/*_"$2".jsonl 2>/dev/null | head -n 1', "sh",
     HOME .. "/.pi/agent/sessions", conv.id }, { timeout = 5 })
   local path = r and r.ok and r.stdout:match("^[^\n]+")
   if not path then return nil end
-  return M.final_answer(tail(path), function(o)
-    if o.type ~= "message" then return nil end
-    local m = o.message or {}
-    return m.role, m.content
-  end)
+  return M.final_answer(tail(path), entry)
 end
 
 -- The agent's last answer, and where it came from ("transcript" or "screen").

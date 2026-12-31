@@ -9,7 +9,7 @@ claude=2.1.358 pi=1.4.0 # pi has MCP of its own since 0.99
 echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl fd-find jq less procps ripgrep >/dev/null
+apt-get install -y -qq --no-install-recommends ca-certificates curl fd-find jq less procps ripgrep socat >/dev/null
 ln -s /usr/bin/fdfind /usr/local/bin/fd # pi looks for it by this name
 apt-get install -y -qq --no-install-recommends -t trixie-backports git >/dev/null
 rm -rf /var/lib/apt/lists/*
@@ -29,6 +29,35 @@ full rights in here, and nothing of his Mac is reachable.
 - What you don't commit is not collected. Say at the end what you did and what is left.
 NOTE
 cp /home/node/.claude/CLAUDE.md /home/node/.pi/agent/AGENTS.md
+
+# Tells the terminal what pi is doing (OSC 7501), as Claude Code does by itself. It is
+# the status part of .pi/agent/extensions/rex.ts, which has the why of the 133;A.
+mkdir -p /home/node/.pi/agent/extensions
+cat > /home/node/.pi/agent/extensions/status.ts <<'STATUS'
+export default function (pi: any) {
+  let running = false, ui = false;
+  const original = process.stdout.write;
+  const status = (state: string, msg = "") => {
+    if (!ui) return;
+    const text = msg.replace(/[\x00-\x1f\x7f]+/g, " ").slice(0, 300);
+    original.call(process.stdout, `\x1b]7501;state=${state}${state === "clear" ? "" : ":app=pi"}${text && ":msg=" + Buffer.from(text).toString("base64")}\x1b\\`);
+  };
+  process.stdout.write = function (this: any, chunk: any, ...rest: any[]) {
+    const ok = (original as any).call(this, chunk, ...rest);
+    if (running && Buffer.from(chunk).includes("\x1b]133;A")) status("working");
+    return ok;
+  } as typeof process.stdout.write;
+  pi.on("session_start", async (_event: any, ctx: any) => { ui = ctx.hasUI && !!process.stdout.isTTY; });
+  pi.on("agent_start", async () => { running = true; status("working"); });
+  pi.on("agent_end", async (event: any) => {
+    running = false;
+    const last = event.messages.findLast((m: any) => m.role === "assistant");
+    if (last?.stopReason === "error") status("error", last.errorMessage || "Request failed");
+    else status(last?.stopReason === "aborted" ? "idle" : "done");
+  });
+  pi.on("session_shutdown", async (event: any) => { running = false; if (event.reason === "quit") status("clear"); });
+}
+STATUS
 
 # No first-run questions: the VM is the limit, so no permission prompts either.
 echo '{"hasCompletedOnboarding":true,"theme":"dark","projects":{"/work/repo":{"hasTrustDialogAccepted":true}}}' > /home/node/.claude.json

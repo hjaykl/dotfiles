@@ -2,13 +2,23 @@
 # Run a coding agent in a small VM of its own, with a clone of this repo's current
 # branch and nothing else of this Mac.
 #
-#   box claude [--memory 8G] [--role reviewer] ["message"] [the agent's own options, such as --model opus]
-#   box pi     [--memory 8G] [--role reviewer] ["message"] [the agent's own options]
+#   box claude [box's options] ["message"] [the agent's own options, such as --model opus]
+#   box pi     [box's options] ["message"] [the agent's own options]
+#   box run    [box's options] -- COMMAND...   one command, on a commit, in a VM that is then deleted
 #   box --resume ID ["message"]           back into a box, after its tab closed or Rex restarted
-#   box ls                                the boxes there are
+#   box ls [--json]                       the boxes there are
 #   box pull ID                           its commits, into the branch box/ID here; checks out nothing
+#   box conversation ID [-n LINES]        its agent's conversation, as the agent keeps it (JSON lines)
 #   box rm ID                             delete it, once its commits and conversation are saved
 #   box image                             make the image boxes start from (once, and when it changed)
+#
+# box's options come before all else:
+#   --memory 8G       4G without it
+#   --socket PATH     one Unix socket of this Mac, which is /run/box.sock inside; nothing else
+#                     of the Mac is. A box keeps it: PATH has to be there again when it is resumed.
+#   --role reviewer   (claude, pi) what the gateway lets it use; implementer without it
+#   --id UUID         (claude, pi) the new box's id, where the caller has to know it
+#   --commit REV      (run) in place of HEAD
 #
 # ID can be the start of one. Only commits go in and come out, as git bundles; inside
 # it is an ordinary clone. The agent asks for no permission: the VM is the limit. It
@@ -20,9 +30,17 @@
 # Closing its tab ends the agent and not the box: what the agent started goes on running
 # in there, until the box is resumed and its agent ends, or `box rm`.
 # A box is stopped when its agent ends, and kept until `box rm`, which saves to
-# ~/.local/state/box/ID. Tests: test/box.sh.
+# ~/.local/state/box/ID. Tests: test/box.sh, and test/box-vm.sh with real VMs.
+#
+# box run: the command starts in the clone, reaches npm and the settings' `reach`, and has
+# no model's login. Its output and exit code are box's; 125 says that box failed, and not
+# the command. An interrupted one takes its VM with it.
+# For a program: ls --json, pull and conversation work while the agent does, and don't
+# disturb it; those on one box wait for each other. What box itself says is on stderr.
+# A box is "making" in ls until its agent starts, and the others say so and fail.
 set -euo pipefail
-die() { echo "box: $*" >&2; exit 1; }
+die_code=1
+die() { echo "box: $*" >&2; exit "$die_code"; }
 say() { echo "box: $*" >&2; }
 
 me="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" # as called (~/.bin/box): Rex's trust rule names it
@@ -52,6 +70,48 @@ find_box() { # ID or the start of one: sets id, vm
   id="$found" vm="box-$found"
 }
 
+# While a VM is being made, and for as long as a `box run` lasts: every way out of here
+# deletes it, but for a SIGKILL (leftovers).
+guard() {
+  code="" folder="" pack="" command_pid="" made=""
+  trap over EXIT
+  trap 'code=129; exit' HUP; trap 'code=130; exit' INT; trap 'code=143; exit' TERM
+}
+unguard() { trap - EXIT HUP INT TERM; rm -rf "$pack"; }
+over() {
+  local rc=$? is; trap '' HUP INT TERM
+  rc="${code:-$rc}"
+  [ -z "${vm_creating:-}" ] || wait "$vm_creating" || true
+  [ -z "$command_pid" ] || kill "$command_pid" 2>/dev/null || true
+  [ -z "$pack" ] || rm -rf "$pack"
+  if [ -n "$made" ]; then
+    is="$(vm_state "$vm")" || is=unknown
+    [ "$is" = none ] || vm_kill "$vm" || { say "$vm wasn't deleted: msb rm -f $vm"; folder=""; }
+  fi
+  [ -z "$folder" ] || rm -rf "$folder"
+  exit "$rc"
+}
+
+# One command at a time starts, reads or stops a box: two would stop it under each other.
+# The lock is on file 9 of this process, and goes with it. An agent at work doesn't hold
+# it. What stays running after msb must not have it: 9>&- where a VM is started.
+lock() { # seconds to wait
+  exec 9>> "$boxes/$id/lock" || return 1
+  perl -e 'use Fcntl ":flock"; open F, ">&=9" or exit 2; my $end = time + shift;
+    until (flock F, LOCK_EX | LOCK_NB) { exit 1 if time >= $end; select undef, undef, undef, 0.05 }' "$1"
+}
+unlock() { exec 9>&-; }
+hold() { # for a command on a box there is; until box ends, or unlock
+  if [ -f "$boxes/$id/making" ]; then lock 0 || die "$id is still being made"
+  else lock 60 || die "another box command has been at work in $id for a minute"; fi
+  [ ! -f "$boxes/$id/making" ] || { unmake; die "$id was never finished, and is deleted now"; }
+}
+unmake() { # one whose box was killed while it made it
+  local is; is="$(vm_state "$vm")" || return 1
+  [ "$is" = none ] || vm_kill "$vm" </dev/null || return 1
+  rm -rf "${boxes:?}/$id"
+}
+
 # Leaves the VM running, or says why not. started=1 when it was this that started it.
 started=0
 wake() {
@@ -61,16 +121,33 @@ wake() {
     none) die "$id is deleted; what was saved is in $boxes/$id" ;;
   esac
   one_at_a_time
-  vm_start "$vm" || die "$id didn't start$([ ! -f "$boxes/$id/logins" ] || login_hint "$(known logins)")"
+  vm_start "$vm" 9>&- || die "$id didn't start$([ ! -f "$boxes/$id/logins" ] || login_hint "$(known logins)")"
   started=1
+  [ ! -f "$boxes/$id/socket" ] || vm_socket "$vm" || { sleep_again; die "$id's socket couldn't be put in it"; }
 }
-sleep_again() { [ "$started" = 0 ] || vm_stop "$vm" || say "$id is still running"; }
+sleep_again() { [ "$started" = 0 ] || vm_stop "$vm" || say "$id is still running"; started=0; }
+
+# The VMs of a box that was killed outright, and couldn't delete them. A command's has the
+# process it belonged to in its name; an unfinished box has the mark, and nobody's lock.
+leftovers() {
+  local n pid
+  for n in "$boxes"/*/making; do
+    [ -f "$n" ] || continue
+    (id="$(basename "${n%/making}")" vm="box-$id"
+      if lock 0 && [ -f "$n" ]; then unmake || say "$id was never finished, and msb didn't delete it"; fi)
+  done
+  vm_list | awk '/^box-run-/ { print $1 }' | while read -r n; do
+    pid="${n#box-run-}"; pid="${pid%%-*}"
+    kill -0 "$pid" 2>/dev/null || vm_kill "$n" </dev/null || say "$n is left over, and msb didn't delete it"
+  done || true
+}
 
 # A Mac with 16 GB (the mini, which runs other things too) has room for one.
 one_at_a_time() {
-  local all other; [ "$(sysctl -n hw.memsize)" -le 17179869184 ] || return 0
+  local all other; leftovers; [ "$(sysctl -n hw.memsize)" -le 17179869184 ] || return 0
   all="$(vm_list)" || die "msb can't list the boxes"
   other="$(printf '%s\n' "$all" | awk '/^box-/ && $2 == "running" { sub(/^box-/, "", $1); print $1; exit }')"
+  case "$other" in run-*) die "one box at a time on this Mac, and a command (box run) is in one" ;; esac
   [ -z "$other" ] || die "one box at a time on this Mac, and $other is running: box --resume it and end its agent, or box rm it"
 }
 
@@ -106,22 +183,33 @@ keep_blocked() { # adds what it was refused to its folder, and prints that
   cat "$f"
 }
 
+# Leaves the lock to a process that keeps it until the agent is seen to be in there, so that
+# nobody takes the box for an empty one just before.
+until_attached() {
+  (for _ in $(seq 50); do ! vm_attached "$vm" || break; sleep 0.1; done) </dev/null >/dev/null 2>&1 &
+  attaching=$!
+  unlock
+}
+
 # In this terminal until the agent ends. A closed tab ends box and not the VM.
 agent() { # words for the agent...
-  local flag=--session-id kind rc=0 no watcher; kind="$(known agent)"
+  local flag=--session-id kind rc=0 no watcher attaching; kind="$(known agent)"
   report
   # msb's log is noisy and keeps its last 40 MB: read it each minute, not only at the end.
-  (while sleep 60 && kill -0 $$; do keep_blocked; done) </dev/null >/dev/null 2>&1 &
+  (while sleep 60 && kill -0 $$; do keep_blocked; done) </dev/null >/dev/null 2>&1 9>&- &
   watcher=$!
   trap 'kill $watcher 2>/dev/null; exit 129' HUP TERM
   if [ "$kind" = claude ]; then
     # Claude refuses --session-id for a conversation there is, and --resume for none.
     if vm_run "$vm" sh -c 'ls /home/node/.claude/projects/*/"$1".jsonl' sh "$id" >/dev/null 2>&1; then flag=--resume; fi
+    until_attached
     vm_terminal "$vm" /work/repo claude --dangerously-skip-permissions $flag "$id" "$@" || rc=$?
   else
+    until_attached
     vm_terminal "$vm" /work/repo pi --approve --session-id "$id" "$@" || rc=$?
   fi
-  kill $watcher 2>/dev/null || true
+  kill $watcher $attaching 2>/dev/null || true
+  lock 60 || true # someone may be reading in it
   vm_stop "$vm" || say "$id is still running"
   no="$(keep_blocked | awk '{ printf "%s%s", s, $0; s = ", " }')"
   say "refused: ${no:-no site by name} (a try at a bare address is refused too, but mostly not listed)"
@@ -130,7 +218,8 @@ agent() { # words for the agent...
 }
 
 # Writes this Mac's settings (settings_for's) where the agent and npm look for them.
-tell_agent() { # claude|pi
+tell_agent() { # claude|pi|run
+  [ "$1" != run ] || more="" # that is a note to the agent
   [ -n "$url$registry$more" ] || return 0
   # shellcheck disable=SC2016
   vm_run "$vm" sh -euc 'kind="$1" url="$2" model="$3" registry="$4" login="$5" more="$6"
@@ -168,18 +257,40 @@ tell_tools() { # claude|pi branch
     sh "$1" "http://$VM_MAC:$mcp_port/mcp" "box/$id $2"
 }
 
-new() { # claude|pi [--memory SIZE] [--role ROLE] words...
-  local kind="$1" memory=4G role=implementer asked="" repo branch base dirty bundle reach logins url model registry registry_login more proxy_root; shift
+# Reads box's own options, which come first. Sets memory socket given_id commit role asked
+# (whether it was given a role), and used: how many words they were.
+own_options() { # claude|pi|run words...
+  local kind="$1" name value n; shift
+  memory=4G socket="" given_id="" commit="" role=implementer asked="" used=0
   while :; do
-    case "${1:-}" in
-      --memory) memory="${2:-}"; shift; [ $# -eq 0 ] || shift ;;
-      --memory=*) memory="${1#*=}"; shift ;;
-      --role) role="${2:-}" asked=1; shift; [ $# -eq 0 ] || shift ;;
-      --role=*) role="${1#*=}" asked=1; shift ;;
+    name="${1:-}"
+    case "$name" in
+      --memory=* | --socket=* | --id=* | --commit=* | --role=*) value="${name#*=}" name="${name%%=*}" n=1 ;;
+      --memory | --socket | --id | --commit | --role) value="${2:-}" n=2; [ $# -ge 2 ] || die "$name takes a value" ;;
       *) break ;;
+    esac
+    shift "$n"; used=$((used + n))
+    case "$kind $name" in
+      *" --memory") memory="$value" ;;
+      *" --socket") socket="$value"; [ -n "$socket" ] || die "--socket takes a path" ;;
+      "run --commit") commit="$value"; [ -n "$commit" ] || die "--commit takes a commit" ;;
+      "claude --role" | "pi --role") role="$value" asked=1 ;;
+      "claude --id" | "pi --id") given_id="$(printf %s "$value" | tr 'A-Z' 'a-z')"
+        [[ $given_id =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || die "--id takes a UUID" ;;
+      *) die "$name isn't for box $kind" ;;
     esac
   done
   case "$memory" in [1-9]*[GM]) ;; *) die "--memory takes a size, such as 8G" ;; esac
+  [ -n "$socket" ] || return 0
+  case "$socket" in /*) ;; *) socket="$PWD/$socket" ;; esac
+  case "$socket" in *:*) die "--socket: msb can't take a path with a colon" ;; esac
+  [ -S "$socket" ] || die "--socket: no socket at $socket"
+}
+
+new() { # claude|pi words...
+  local kind="$1" repo branch base dirty reach logins url model registry registry_login more proxy_root is; shift
+  local memory socket given_id commit role asked used
+  own_options "$kind" "$@"; shift "$used"
   one_message "$@"
   repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git repo"
   branch="$(git symbolic-ref --quiet --short HEAD)" || die "no branch is checked out here"
@@ -196,44 +307,140 @@ new() { # claude|pi [--memory SIZE] [--role ROLE] words...
   dirty="$(git status --porcelain | wc -l | tr -d ' ')"
   [ "$dirty" = 0 ] || say "$dirty uncommitted change$([ "$dirty" = 1 ] || echo s) here stay behind: the box gets what is committed on $branch"
 
-  id="$(uuidgen | tr 'A-Z' 'a-z')" vm="box-$id"
-  bundle="$(mktemp "${TMPDIR:-/tmp}/box-in.XXXXXX")"
-  git bundle create -q "$bundle" "refs/heads/$branch" || { rm -f "$bundle"; die "couldn't pack $branch"; }
-  chmod 644 "$bundle" # read inside by node, not by its owner here
-  (umask 077; mkdir -p "$boxes/$id")
-  echo "$kind" > "$boxes/$id/agent"; echo "$repo" > "$boxes/$id/repo"
-  echo "$branch" > "$boxes/$id/branch"; echo "$base" > "$boxes/$id/base"
-  echo "$logins" > "$boxes/$id/logins" # their names, for login_hint
-  if ! vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$bundle" /in.bundle "$proxy_root"; then
-    rm -f "$bundle"; vm_delete "$vm" 2>/dev/null || true; rm -rf "${boxes:?}/$id"
+  id="${given_id:-$(uuidgen | tr 'A-Z' 'a-z')}" vm="box-$id"
+  is="$(vm_state "$vm")" || die "msb can't say whether there is a box $id"
+  [ "$is" = none ] || die "there is a box $id already"
+  guard
+  # The folder is made by one caller only, should two give the same id.
+  (umask 077; mkdir -p "$boxes"; mkdir "$boxes/$id" 2>/dev/null) || die "there is, or was, a box $id already ($boxes/$id)"
+  folder="$boxes/$id"
+  lock 0 || die "couldn't lock $folder"
+  touch "$folder/making" # until it can be used; before `agent`, by which others find it
+  pack="$folder/in"; mkdir "$pack"
+  git bundle create -q "$pack/bundle" "refs/heads/$branch" || die "couldn't pack $branch"
+  chmod 644 "$pack/bundle" # read inside by node, not by its owner here
+  echo "$repo" > "$folder/repo"; echo "$branch" > "$folder/branch"; echo "$base" > "$folder/base"
+  echo "$logins" > "$folder/logins" # their names, for login_hint
+  [ -z "$socket" ] || echo "$socket" > "$folder/socket"
+  echo "$kind" > "$folder/agent"
+  made=1
+  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" 9>&- ||
     die "the VM didn't start$(login_hint "$logins")"
-  fi
-  rm -f "$bundle"
   # An ordinary clone. Its origin is a path that isn't there, whose name says why.
   # shellcheck disable=SC2016
   vm_run "$vm" sh -euc 'git clone -q -b "$1" /in.bundle /work/repo; cd /work/repo
     git remote set-url origin /no-remote-here/commit-and-Jacob-collects-it
     git config push.autoSetupRemote true # so that a push fails on that, not on having no upstream
     git config user.name "$3"; git config user.email "$4"; git checkout -q -b "$2"' \
-    sh "$branch" "box/$id" "$(git config user.name || echo box)" "$(git config user.email || echo box@localhost)" ||
-    { vm_stop "$vm" || true; vm_delete "$vm" || true; rm -rf "${boxes:?}/$id"; die "the clone in the VM failed"; }
+    sh "$branch" "box/$id" "$(git config user.name || echo box)" "$(git config user.email || echo box@localhost)" || die "the clone in the VM failed"
   vm_drop_file "$vm" /in.bundle || true
-  tell_agent "$kind" ||
-    { vm_stop "$vm" || true; vm_delete "$vm" || true; rm -rf "${boxes:?}/$id"; die "this Mac's settings couldn't be put in the VM"; }
-  [ -z "$role" ] || tell_tools "$kind" "$branch" ||
-    { vm_stop "$vm" || true; vm_delete "$vm" || true; rm -rf "${boxes:?}/$id"; die "the box couldn't be told of the gateway"; }
+  [ -z "$socket" ] || vm_socket "$vm" || die "the socket couldn't be put in the VM"
+  tell_agent "$kind" || die "this Mac's settings couldn't be put in the VM"
+  [ -z "$role" ] || tell_tools "$kind" "$branch" || die "the box couldn't be told of the gateway"
+  rm "$folder/making"
+  unguard
   agent "$@"
 }
 
-list() {
-  local d state all; vm_ready; all="$(vm_list)" || die "msb can't list the boxes"
+# One command in a VM of its own. The code is the command's, or 125 where it is box that failed.
+command_in() { # words...
+  local repo sha dirty reach logins url model registry registry_login more proxy_root rc=0 no
+  local memory socket given_id commit role asked used
+  guard; die_code=125 code=125 vm="box-run-$$-$RANDOM"
+  own_options run "$@"; shift "$used"
+  case "${1:-}" in --) shift ;; -*) die "box run has no option $1. The command goes after --" ;; esac
+  [ $# -gt 0 ] || die "which command? box run -- npm test"
+  repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git repo"
+  sha="$(git rev-parse --verify --quiet --end-of-options "${commit:-HEAD}^{commit}")" || die "no commit ${commit:-HEAD} here"
+  settings_for run
+  vm_ready
+  vm_image_exists "$image" || die "no image yet, or it changed: box image"
+  one_at_a_time
+  if [ -z "$commit" ]; then
+    dirty="$(git status --porcelain | wc -l | tr -d ' ')"
+    [ "$dirty" = 0 ] || say "uncommitted changes stay behind: this runs on ${sha:0:12}"
+  fi
+
+  # A bundle takes only what a ref names, and this repo gets none: so a repo beside it,
+  # which borrows its objects.
+  pack="$(mktemp -d "${TMPDIR:-/tmp}/box-run.XXXXXX")"
+  { git init -q --bare "$pack/git" && git -C "$repo" rev-parse --path-format=absolute --git-path objects > "$pack/git/objects/info/alternates" &&
+    git -C "$pack/git" update-ref refs/heads/commit "$sha" && git -C "$pack/git" bundle create -q "$pack/bundle" refs/heads/commit; } ||
+    die "couldn't pack $sha"
+  chmod 644 "$pack/bundle"
+  made=1
+  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" ||
+    die "the VM didn't start$([ -z "$logins" ] || login_hint "$logins")"
+  # shellcheck disable=SC2016
+  vm_run "$vm" sh -euc 'git init -q /work/repo; cd /work/repo
+    git fetch -q --no-write-fetch-head /in.bundle refs/heads/commit; git checkout -q --detach "$1"
+    git config user.name "$2"; git config user.email "$3"' \
+    sh "$sha" "$(git config user.name || echo box)" "$(git config user.email || echo box@localhost)" || die "the clone in the VM failed"
+  vm_drop_file "$vm" /in.bundle || true
+  [ -z "$socket" ] || vm_socket "$vm" || die "the socket couldn't be put in the VM"
+  tell_agent run || die "this Mac's settings couldn't be put in the VM"
+
+  # In the background: bash acts on a signal during `wait`, but only after a command in
+  # front. The sh inside gives a killed command its usual code, where msb says 255.
+  # shellcheck disable=SC2016
+  vm_run "$vm" sh -c 'cd /work/repo; "$@"; exit $?' sh "$@" &
+  command_pid=$!
+  wait "$command_pid" || rc=$?
+  command_pid=""
+  # msb's own failures are a 1, as a failed test is: a VM that is still there tells them apart.
+  [ $rc = 0 ] || vm_run "$vm" true 2>/dev/null || die "the VM ended before the command did"
+  no="$(vm_blocked "$vm" | awk '{ printf "%s%s", s, $0; s = ", " }')" || true
+  [ -z "$no" ] || say "refused: $no"
+  code=$rc
+  exit
+}
+
+list() { # [--json]
+  local d state all json="" attached rc; vm_ready
+  case "${1:-}" in "") ;; --json) json=1 ;; *) die "box ls takes --json only" ;; esac
+  leftovers
+  all="$(vm_list)" || die "msb can't list the boxes"
   for d in "$boxes"/*/; do
     [ -f "$d/agent" ] || continue
     id="$(basename "$d")"; state="$(printf '%s\n' "$all" | awk -v n="box-$id" '$1 == n { print $2 }')"
+    [ ! -f "$d/making" ] || state=making
     [ -n "$state" ] || continue
+    if [ -n "$json" ]; then
+      # attached: whether its agent is in it now, in some terminal; null when that can't be told.
+      rc=0; vm_attached "box-$id" || rc=$?
+      case $rc in 0) attached=true ;; 1) attached=false ;; *) attached=null ;; esac
+      jq -nc --arg id "$id" --arg state "$state" --argjson attached $attached --arg agent "$(known agent)" --arg repo "$(known repo)" \
+        --arg branch "$(known branch)" --arg base "$(known base)" --argjson created "$(date -r "$d/agent" +%s)" '$ARGS.named'
+      continue
+    fi
     printf '%s  %-7s  %-6s  %s  %s (%s)\n' "$id" "$state" "$(known agent)" "$(date -r "$d/agent" '+%d %b %H:%M')" \
       "$(basename "$(known repo)")" "$(known branch)"
-  done
+  done | if [ -n "$json" ]; then jq -s .; else cat; fi
+}
+
+# Where the agent keeps its conversations inside, a folder for each folder it worked in.
+talks() { case "$(known agent)" in claude) echo /home/node/.claude/projects ;; pi) echo /home/node/.pi/agent/sessions ;; *) return 1 ;; esac; }
+
+# What the box says is data: it is passed on as it is, and nothing here reads it.
+conversation() { # [-n LINES]
+  local lines=+1 where state rc=0 saved="$boxes/$id/conversation.tgz"
+  case "${1:-}" in
+    "") ;;
+    -n) lines="${2:-}"; case "$lines" in "" | *[!0-9]*) die "-n takes a number of lines" ;; esac ;;
+    *) die "box conversation takes -n LINES only" ;;
+  esac
+  where="$(talks)" || die "unknown agent $(known agent)"
+  state="$(vm_state "$vm")" || die "msb can't say what $id is doing"
+  if [ "$state" = none ]; then
+    [ -f "$saved" ] || die "$id is deleted, and had no conversation"
+    tar -xzOf "$saved" "./*/*$id.jsonl" | tail -n "$lines" || die "couldn't read $saved"
+    return
+  fi
+  wake
+  # shellcheck disable=SC2016
+  vm_run "$vm" sh -c 'n="$3"; set -- "$1"/*/*"$2".jsonl; [ -f "$1" ] || exit 3; exec tail -n "$n" "$1"' sh "$where" "$id" "$lines" || rc=$?
+  sleep_again
+  case $rc in 0) ;; 3) die "no conversation in $id yet" ;; *) die "couldn't read the conversation in $id" ;; esac
 }
 
 # The box is not trusted, so what it sends is only ever data: git checks each object,
@@ -257,9 +464,9 @@ pull() {
 
 # Deletes only after every save has been read back.
 remove() {
-  local dir="$boxes/$id" kind left talk where check
+  local dir="$boxes/$id" left talk where check
   nobody_in
-  kind="$(known agent)"; wake
+  wake
   keep() { sleep_again; die "$1. $id is kept"; }
   # shellcheck disable=SC2016
   left="$(vm_run "$vm" sh -euc 'cd /work/repo; git status --porcelain; git stash list')" || keep "couldn't tell whether its work is committed"
@@ -271,7 +478,7 @@ remove() {
     { rm -rf "$check"; keep "the saved commits don't read back"; }
   rm -rf "$check"
 
-  case "$kind" in claude) where=/home/node/.claude/projects ;; pi) where=/home/node/.pi/agent/sessions ;; *) keep "unknown agent $kind" ;; esac
+  where="$(talks)" || keep "unknown agent $(known agent)"
   # shellcheck disable=SC2016
   talk="$(vm_run "$vm" sh -c 'if [ -d "$1" ]; then echo yes; else echo no; fi' sh "$where")" || keep "couldn't look for its conversation"
   case "$talk" in
@@ -298,10 +505,12 @@ main() {
   local cmd="${1:-}"; [ $# -eq 0 ] || shift
   case "$cmd" in
     claude | pi) new "$cmd" "$@" ;;
-    --resume) vm_ready; find_box "${1:-}"; shift; one_message "$@"; nobody_in; wake; agent "$@" ;;
-    ls) list ;;
-    pull) vm_ready; find_box "${1:-}"; pull ;;
-    rm) vm_ready; find_box "${1:-}"; remove ;;
+    --resume) vm_ready; find_box "${1:-}"; shift; one_message "$@"; hold; nobody_in; wake; agent "$@" ;;
+    run) command_in "$@" ;;
+    ls) list "$@" ;;
+    conversation) vm_ready; find_box "${1:-}"; shift; hold; conversation "$@" ;;
+    pull) vm_ready; find_box "${1:-}"; hold; pull ;;
+    rm) vm_ready; find_box "${1:-}"; hold; remove ;;
     image)
       settings_for claude # for proxy_root
       vm_ready

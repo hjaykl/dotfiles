@@ -9,7 +9,7 @@
 # test/box.sh [GROUP]: the groups run at once, each in a temporary HOME of its own.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-groups="in gateway settings refused out back limits rm keeps-work keeps-saves keeps-short"
+groups="in gateway settings refused out back limits run program overlap rm keeps-work keeps-saves keeps-short"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; trap 'rm -rf "$logs"' EXIT; pids=""; failed=0
   for g in $groups; do "$0" "$g" > "$logs/$g" 2>&1 & pids="$pids $!"; done
@@ -57,9 +57,10 @@ case "$1" in
       -n) name="$2"; shift ;; --copy-file) copy="$2"; shift ;; --secret-conf) conf="$2"; shift ;; esac; shift; done
     mkdir -p "$vm/$name/root/work" "$vm/$name/root/home/node" "$vm/$name/logs"
     [ -z "$conf" ] || cp "$conf" "$FAKE/secret-conf"
-    [ -z "$copy" ] || cp "${copy%%:*}" "$vm/$name/root${copy#*:}"
-    echo Running > "$vm/$name/state" ;;
-  start) [ -d "$vm/${!#}" ] || exit 1; echo Running > "$vm/${!#}/state" ;;
+    echo Running > "$vm/$name/state"
+    while [ -e "$FAKE/hold-run" ]; do sleep 0.05; done
+    [ -z "$copy" ] || cp "${copy%%:*}" "$vm/$name/root${copy#*:}" ;;
+  start) sleep 0.1; [ -d "$vm/${!#}" ] || exit 1; echo Running > "$vm/${!#}/state" ;;
   stop) echo Stopped > "$vm/${!#}/state" ;;
   rm) rm -rf "${vm:?}/${!#}" ;;
   ls) for d in "$vm"/*/; do [ ! -d "$d" ] || printf '{"name":"%s","status":"%s"}\n' "$(basename "$d")" "$(cat "$d/state")"; done | jq -s . ;;
@@ -69,7 +70,7 @@ case "$1" in
     name="$1"; shift; [ "$1" = -- ] && shift
     [ "$(cat "$vm/$name/state" 2>/dev/null)" = Running ] || { echo "not running" >&2; exit 1; }
     case "$1" in
-      bash) ;; # the image's recipe
+      bash | socat) ;; # the image's recipe; the socket, which this can't have
       claude | pi)
         printf '%s\n' "$*" >> "$FAKE/agent"
         cat "$FAKE/log" > "$vm/$name/logs/runtime.log" 2>/dev/null
@@ -80,6 +81,7 @@ case "$1" in
         # $FAKE/short: "BYTES word": a command with that word in it gives that many bytes, and exit 0.
         read -r bytes word < "$FAKE/short" 2>/dev/null || word=""
         if [ -n "$word" ]; then case "$*" in *"$word"*) guest "$name" "$@" | { head -c "$bytes"; cat >/dev/null; }; exit 0 ;; esac; fi
+        case "$*" in *"[ ! -S /run/box.sock ]"*) exit 0 ;; esac
         guest "$name" "$@" ;;
     esac ;;
 esac
@@ -327,6 +329,105 @@ run claude; is "one at a time on a 16 GB Mac" "$rc $(grep -c '^<run>' "$FAKE/cal
 has "and it names the one running" "$out" "$id"
 echo 34359738368 > "$FAKE/memsize"; run claude; is "more on a bigger one" "$rc" 0
 ;;
+run) # --- One command, in a VM that is then deleted
+left() { ls "$FAKE/vm" 2>/dev/null; ls -d "${TMPDIR:-/tmp}"/box-run.* 2>/dev/null; } # VMs, and this test's folders
+export TMPDIR="$tmp"
+fresh; before="$(snapshot)$(objects)"; run run -- sh -c 'cat a.txt; exit 7'
+is "its exit code and output, on what is committed" "$rc $(grep -v '^box:' <<< "$out" | xargs)" "7 one two"
+has "says what it runs on, when there are changes" "$out" "uncommitted changes stay behind"
+is "the VM and the bundle are gone" "$(left)" ""
+is "nothing in the repo, and no box" "$(snapshot)$(objects)$(ls "$HOME/.local/state/box" 2>/dev/null)" "$before"
+is "npm only, no model" "$(arg_after --net-rule)" "allow@registry.npmjs.org:tcp:443"
+is "no login" "$(cat "$FAKE/secret-conf")" "{}"
+is "no folder, port or socket shared" "$(grep -cE '<(-v|--volume|--mount-[a-z]*|-p|--port|--vsock|--trust-host-cas|--net)>' "$FAKE/calls")" 0
+run run --commit HEAD~1 --memory 8G -- cat a.txt; is "another commit" "$rc $out" "0 one"
+has "  and memory" "$(grep '^<run>' "$FAKE/calls" | tail -1)" "<-m><8G>"
+settings <<'S'
+{ "claude": { "address": "https://models.example.com", "variable": "ANTHROPIC_API_KEY", "headers": ["x-api-key"], "login": "box/claude-two" },
+  "registry": { "address": "https://npm.example.com/team", "login": "box/npm" }, "reach": ["files.example.com"] }
+S
+: > "$FAKE/calls"; run run -- sh -c 'cat "$HOME/.npmrc"'
+is "with settings: the registry and reach, and still no model" "$(arg_after --net-rule)" "allow@npm.example.com:tcp:443,allow@files.example.com:tcp:443"
+is "  the registry's login only" "$(logins)" "BOX_NPM_LOGIN: value: store: box/npm allow: [npm.example.com] substitution: headers: true header_fields: [authorization] "
+has "  which npm is told of" "$out" '//npm.example.com/team/:_authToken=${BOX_NPM_LOGIN}'
+rm "$HOME/.config/box/settings.json"
+for words in "run" "run --id $(uuidgen) -- true" "run --commit nope -- true" "run --memory lots -- true" "run --socket $tmp/none -- true" "run --what -- true"; do
+  : > "$FAKE/calls"; run $words; is "125 and no VM: ${words%%-????-*}" "$rc $(grep -c '^<run>' "$FAKE/calls")" "125 0"
+done
+for word in "--from-snapshot" "git init"; do echo "$word" > "$FAKE/fail"; run run -- true; is "125, and nothing left, when this fails: $word" "$rc $(left)" "125 "; done
+: > "$FAKE/fail"; mkdir -p "$FAKE/vm/box-run-999999-1" "$FAKE/vm/box-run-$$-1"; echo Running | tee "$FAKE/vm/box-run-999999-1/state" > "$FAKE/vm/box-run-$$-1/state"
+run run -- true; is "one left by a killed box goes, one of a living box stays" "$rc $(ls "$FAKE/vm")" "0 box-run-$$-1"
+rm -rf "$FAKE/vm"; (cd "$repo" && exec "$box" run -- sleep 20) >/dev/null 2>&1 & p=$!
+for i in $(seq 50); do pgrep -P $p -f sleep >/dev/null && break; sleep 0.1; done; kill -TERM $p; rc=0; wait $p || rc=$?
+is "ended from outside: its code, and nothing left" "$rc $(left)" "143 "
+echo 17179869184 > "$FAKE/memsize"; mkdir -p "$FAKE/vm/box-run-$$-1"; echo Running > "$FAKE/vm/box-run-$$-1/state"; run run -- true
+is "one at a time on a 16 GB Mac, commands too" "$rc $(grep -c 'a command (box run) is in one' <<< "$out")" "125 1"
+;;
+program) # --- For a program: what it gives, and what it reads
+uuid=0D9C1D5E-1111-4222-8333-444455556666; sock="/tmp/box-test-$$.sock"
+python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$sock"
+fresh; new_box claude --socket "$sock" --id "$uuid" --memory=8G --model opus "fix it"
+is "the id it gives, in lower case" "$rc $id" "0 $(tr 'A-Z' 'a-z' <<< "$uuid")"
+is "the agent's own options pass through" "$(cat "$FAKE/agent")" "claude --dangerously-skip-permissions --session-id $id --model opus fix it"
+is "that socket and no other" "$(grep -o '<--vsock><[^>]*>' "$FAKE/calls")" "<--vsock><$sock:5000>"
+is "  is put in once" "$(grep -c '<socat>' "$FAKE/calls")" 1
+run --resume "$id"; is "  and again after a start" "$rc $(grep -c '<socat>' "$FAKE/calls")" "0 2"; rm -f "$sock"
+work new; run claude --id "$uuid" hi
+is "an id there is already is refused, and that box is left alone" "$rc $(vm) $(git -C "$w" log -1 --format=%s)" "1 kept new"
+rm -rf "$FAKE/vm/box-$id"; run claude --id "$id" hi; is "a deleted one's too, whose saves are there" "$rc $(vm)" "1 gone"
+for words in "--id nope" "--id" "--commit HEAD" "--socket $tmp/none" "--socket"; do
+  : > "$FAKE/calls"; run claude $words; is "refused: $words" "$rc $(grep -c '^<run>' "$FAKE/calls")" "1 0"
+done
+fresh; new_box claude; talk; echo '{"said":"more"}' >> "$g/home/node/.claude/projects/-work-repo/$id.jsonl"
+json() { run ls --json; jq -r --arg id "$id" ".[] | select(.id == \$id) | $1" <<< "$out"; }
+is "ls --json" "$(json '"\(.state) \(.attached) \(.agent) \(.branch) \(.repo) \(.base)"')" "stopped false claude main $repo $(git -C "$repo" rev-parse HEAD)"
+run conversation "$id"; is "the conversation of a stopped box" "$rc $out" '0 {"said":"hi"}
+{"said":"more"}'
+is "  which is stopped again" "$(json .state)" stopped
+touch "$FAKE/hold"; (run --resume "$id") & held=$!
+for i in $(seq 1 50); do pgrep -f " exec -[t] .* box-$id -- " >/dev/null && break; sleep 0.1; done; : > "$FAKE/calls"
+work during; run conversation "${id%%-*}" -n 1; is "and of a working agent, its last line" "$rc $out" '0 {"said":"more"}'
+is "  its state" "$(json '"\(.state) \(.attached)"')" "running true"
+run pull "$id"; is "  its commits" "$rc $(git -C "$repo" log -1 --format=%s "box/$id")" "0 during"
+is "  and nothing starts or stops it" "$(grep -cE '^<(start|stop|rm)>' "$FAKE/calls")" 0
+rm -f "$FAKE/hold"; wait $held
+run rm "$id"; run conversation "$id" -n 1; is "and of a deleted box" "$rc $(vm) $out" '0 gone {"said":"more"}'
+is "which ls leaves out" "$(json .id)" ""
+fresh; run ls --json; is "no boxes is an empty list" "$rc $out" "0 []"
+new_box claude; run conversation "$id"; is "none yet is said" "$rc $(grep -c 'no conversation' <<< "$out")" "1 1"
+fresh; new_box pi; mkdir -p "$g/home/node/.pi/agent/sessions/--work-repo--"; echo '{"pi":1}' > "$g/home/node/.pi/agent/sessions/--work-repo--/2026_$id.jsonl"
+run conversation "$id"; is "pi's" "$rc $out" '0 {"pi":1}'
+;;
+overlap) # --- While a box is being made, and several commands on one
+uuid=0d9c1d5e-1111-4222-8333-444455556666; id=$uuid; export TMPDIR="$tmp"
+left() { ls "$FAKE/vm" "$HOME/.local/state/box" 2>/dev/null | grep -v ':$' | grep .; ls -d "$tmp"/box-in.* 2>/dev/null; }
+making() { # signal-able: sets p; the VM is there, and the rest waits for $FAKE/hold-run to go
+  touch "$FAKE/hold-run"
+  (cd "$repo" && exec python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv(sys.argv[1], sys.argv[1:])' "$box" claude --id $uuid hi) > "$tmp/made" 2>&1 </dev/null & p=$!
+  local i; for i in $(seq 100); do [ ! -d "$FAKE/vm/box-$uuid" ] || break; sleep 0.05; done
+}
+fresh; making; run ls --json; is "ls says it is being made" "$rc $(jq -r '.[].state' <<< "$out")" "0 making"
+for words in "conversation $uuid" "pull $uuid" "rm $uuid" "--resume $uuid"; do
+  run $words; is "so does ${words% *}" "$rc $out" "1 box: $uuid is still being made"
+done
+is "  and none of them starts or stops it" "$(grep -cE '^<(start|stop|rm)>' "$FAKE/calls")" 0
+rm "$FAKE/hold-run"; rc=0; wait $p || rc=$?; is "  and it is made all the same" "$rc $(vm) $(cat "$FAKE/vm/box-$uuid/state")" "0 kept Stopped"
+for sig in INT TERM HUP; do
+  fresh; making; kill -$sig $p; sleep 0.2; rm "$FAKE/hold-run"; rc=0; wait $p || rc=$?
+  case $sig in INT) want=130 ;; TERM) want=143 ;; HUP) want=129 ;; esac
+  is "$sig while it is made: its code, and nothing left" "$rc $(left)" "$want "
+done
+fresh; making; kill -KILL $p; wait $p 2>/dev/null; rm "$FAKE/hold-run"; sleep 0.3
+run conversation $uuid; is "one whose box was killed says so" "$rc $(grep -c 'never finished' <<< "$out") $(left)" "1 1 "
+fresh; making; kill -KILL $p; wait $p 2>/dev/null; rm "$FAKE/hold-run"; sleep 0.3
+run claude --id $uuid hi; is "or goes when the next one starts, even with its id" "$rc $(vm)" "0 kept"
+fresh; echo "git clone" > "$FAKE/fail"; run claude hi; is "a clone that fails leaves nothing" "$rc $(left)" "1 "
+fresh; new_box claude; talk; work new; : > "$FAKE/calls"
+for n in 1 2 3; do (cd "$repo" && "$box" conversation "$id" > "$tmp/read$n" 2>&1; echo $? >> "$tmp/read$n") & pids="${pids:-} $!"; done
+run pull "$id"; is "several at once on a stopped box: the pull works" "$rc $(git -C "$repo" log -1 --format=%s "box/$id")" "0 new"
+wait $pids; is "  and each read" "$(cat "$tmp"/read[123] | tr '\n' ' ')" '{"said":"hi"} 0 {"said":"hi"} 0 {"said":"hi"} 0 '
+is "  and it is stopped after" "$(cat "$FAKE/vm/box-$id/state")" Stopped
+;;
 rm) # --- rm, when all is saved
 fresh; new_box claude; talk; work kept; tip="$(git -C "$w" rev-parse HEAD)"; before="$(snapshot)$(objects)"
 run rm "$id"; is "rm deletes a saved box" "$rc $(vm)" "0 gone"
@@ -371,7 +472,7 @@ has "  for that reason" "$out" "couldn't look for its conversation"
 esac
 
 # --- The token --------------------------------------------------------------
-cat "$FAKE"/calls "$FAKE/secret-conf" "$tmp/all-output" > "$tmp/seen"; find "$HOME/.local/state/box" -type f -exec cat {} + >> "$tmp/seen"
+cat "$FAKE"/calls "$FAKE/secret-conf" "$tmp/all-output" > "$tmp/seen" 2>/dev/null; find "$HOME/.local/state/box" -type f -exec cat {} + >> "$tmp/seen" 2>/dev/null
 is "$group: no token in any argument, output or saved file" "$(grep -ac -e "$token" -e "$OSC7577_TOKEN" "$tmp/seen")" 0
 is "box never reads the keychain" "$(cat "$box" "$root"/.bin/lib/box-*.sh | grep -cE 'security (find-(generic|internet)|dump)|secret (get|show)')" 0
 

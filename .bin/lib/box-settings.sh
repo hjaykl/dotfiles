@@ -34,17 +34,19 @@
 # stored as above, pi sends its placeholder and renews nothing.
 box_settings="${XDG_CONFIG_HOME:-$HOME/.config}/box/settings.json"
 
-# Sets, for claude or pi:
+# Sets, for claude, pi or run. A command (`box run`) gets no model's address and no
+# model's login: npm's, and the sites in `reach`.
 #   reach     the sites, "host:port" a line, with " private" after one that may be
 #   logins    "variable name-in-the-store host headers" a line
 #   proxy_root  the certificate's file, or empty
 #   url model registry registry_login more    what to tell the agent and npm; empty: nothing
-settings_for() { # claude|pi
+settings_for() { # claude|pi|run
   local lines what address variable headers login name allowed="" npm=registry.npmjs.org:443
   url="" model="" registry="" registry_login="" more="" proxy_root=""
   case "$1" in
     claude) reach=api.anthropic.com:443 logins="CLAUDE_CODE_OAUTH_TOKEN box/claude api.anthropic.com authorization" ;;
     pi) reach=ai-gateway.vercel.sh:443 logins="AI_GATEWAY_API_KEY box/ai-gateway ai-gateway.vercel.sh authorization, x-api-key" ;;
+    run) reach="" logins="" ;;
   esac
   if [ -e "$box_settings" ] || [ -L "$box_settings" ]; then
     lines="$(settings_lines "$1")" || die "$box_settings can't be used"
@@ -64,7 +66,8 @@ settings_for() { # claude|pi
         registry)
           site "$address"; npm="$site"
           registry="$host$([ "$port" = 443 ] || echo ":$port")$path/" registry_login="$variable"
-          [ -z "$variable" ] || logins="$logins"$'\n'"BOX_NPM_LOGIN $variable $host authorization"
+          [ -z "$logins" ] || logins="$logins"$'\n'
+          [ -z "$variable" ] || logins="${logins}BOX_NPM_LOGIN $variable $host authorization"
           ;;
         reach)
           site "$address"
@@ -83,7 +86,7 @@ EOF
 # The file's settings for this agent, a line each, tabs between; or says what is wrong
 # with it. An agent's four go together: with one left out, a default would send one
 # address the login of another.
-settings_lines() { # claude|pi
+settings_lines() { # claude|pi|run
   jq -r --arg kind "$1" '
     def wrong($why): "box: \($why)\n" | halt_error(1);
     def only($where; $names): if type != "object" then wrong("\($where) has to be { … }") else . end
