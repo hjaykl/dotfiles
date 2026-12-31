@@ -3,7 +3,8 @@
 #
 #   mcp-gateway setup      keys for the roles, start it at each login, tell Claude Code and pi
 #   mcp-gateway status     whether it answers, and what each role may use
-#   mcp-gateway log [N]    the last calls: when, role, agent, tool, allowed or not (never the answers)
+#   mcp-gateway log [N]    the last calls: when, role, agent, tool, allowed or not (never the answers),
+#                          and the tries with no good key, which are in nokey.log
 #   mcp-gateway serve      run it here (launchd does; a change to the list restarts the VM)
 #   mcp-gateway hashes NAME   this Mac's callers, for a gateway elsewhere to let in as NAME's
 #   mcp-gateway header     what an agent outside a box sends: "Bearer KEY" (--json: as Claude asks for it)
@@ -38,7 +39,7 @@
 #                     file of "MACHINE ROLE HASH" lines (`hashes`): who is let in. A line out, a caller out.
 #   mcp-gateway serve --here     runs what that wrote. A server's key is in LOGIN_ and its NAME.
 #
-# State: ~/.local/state/mcp-gateway (calls.log, gateway.log). Tests: test/mcp-gateway.sh.
+# State: ~/.local/state/mcp-gateway (calls.log, nokey.log, gateway.log). Tests: test/mcp-gateway.sh.
 set -euo pipefail
 die() { echo "mcp-gateway: $*" >&2; exit 1; }
 say() { echo "mcp-gateway: $*" >&2; }
@@ -162,8 +163,10 @@ EOF
             condition: "mcp.tool.target == \($s | tojson) && mcp.tool.name == \(.key | tojson) && !(has(mcp.params.arguments) && has(\($a)) && type(\($a)) == string && \($a).matches(\($public | tojson)) && !\($a).matches(\($near | tojson))\(if $names != [] then " && !\($a).matches(\($mine | tojson))" else "" end))" }] }
         },
         targets: [.servers | to_entries[] | { name: .key, mcp: { host: .value.url } }
-          + (if .value.login then { policies: { requestHeaderModifier: { set: { (.value.header // "authorization"):
-              ((if .value.header then "" else "Bearer " end) + "$LOGIN_" + (.key | ascii_upcase | gsub("-"; "_"))) } } } } else {} end)]
+          # X-Agent is for the log here: it names folders of his.
+          + { policies: { requestHeaderModifier: ({ remove: ["x-agent", "cookie"] }
+            + (if .value.login then { set: { (.value.header // "authorization"):
+              ((if .value.header then "" else "Bearer " end) + "$LOGIN_" + (.key | ascii_upcase | gsub("-"; "_"))) } } else {} end)) } }]
       } }' > "$state/config.json.new"
   mv "$state/sites.new" "$state/sites"; mv "$state/logins.new" "$state/logins"; mv "$state/config.json.new" "$state/config.json"
 }
@@ -177,31 +180,44 @@ calls() { # [the address such a check comes from]
       else (.error // "" | tostring) as $why
       # Refused here: by key, rule or guardrail, or as a call it cannot place (to a
       # server not in the list, a malformed one), whose line names no method or tool. An
-      # error of the server itself is an allowed call that failed.
+      # error of the server itself is an allowed call that failed. So is one to a server
+      # that is not reached, whose line has no tool either.
       | (.reason == "APIKeyAuth" or .reason == "Authorization" or ($why | startswith("mcp: mcpGuardrails"))
           or (."http.method" == "POST" and ."http.status" >= 400 and ."http.status" < 500 and ($why | startswith("mcp: upstream error") | not))) as $no
-      | select($no or ."mcp.method.name" == "tools/call")
+      | select($no or ."mcp.method.name" == "tools/call" or (."http.method" == "POST" and ."http.status" >= 500))
       | { time, role: (.role // null), machine: (.machine // null), agent: (.agent // "" | tostring | .[:200]), server: (."mcp.target" // null),
           tool: (."gen_ai.tool.name" // null), allowed: ($no | not) } + (if .error then { why: (.error | tostring | .[:200]) } else {} end)
       end'
 }
 
+# Keeps them. A try with no good key goes in a file of its own: anyone who gets to the
+# address can make those, and as many as they like would push the real calls out.
+# Fails when a line can't be written: whoever runs it then ends the gateway, there and then.
+keep() {
+  local line
+  while IFS= read -r line; do
+    case "$line" in *',"role":null,'*) printf '%s\n' "$line" >&4 ;; *) printf '%s\n' "$line" >&3 ;; esac || return 1
+  done
+} 3>> "$logs/calls.log" 4>> "$logs/nokey.log"
+
 # What `config CALLERS` wrote, with no VM round it: for a container that is the limit. It
 # starts with keys and rules or not at all, and ends when agentgateway or the log does.
 serve_here() {
-  local var rest run f="$logs/calls.log"
+  local var rest run f
   jq -e '.mcp.policies | .apiKey.mode == "strict" and (.apiKey.keys | length > 0) and (.mcpAuthorization.rules | length > 0)' \
     "$state/config.json" >/dev/null || die "not started: no keys or rules in $state/config.json"
   while read -r var rest; do [ -n "${!var:-}" ] || die "not started: no $var"; done < "$state/logins"
-  umask 077; mkdir -p "$logs"; touch "$f"
+  umask 077; mkdir -p "$logs"; touch "$logs/calls.log" "$logs/nokey.log"
   set -m # a group of its own, to end as one
   # kill 0, the group: agentgateway doesn't mind that nobody reads its log, and would go on.
-  ("$AGENTGATEWAY" -f "$state/config.json" </dev/null | { calls 127.0.0.1 >> "$f" || true; kill 0; }) & run=$!
+  ("$AGENTGATEWAY" -f "$state/config.json" </dev/null | { calls 127.0.0.1 | { keep || kill 0; } || true; kill 0; }) & run=$!
   set +m
   # shellcheck disable=SC2064
   trap "kill -- -$run 2>/dev/null; exit 0" TERM INT
   while kill -0 "$run" 2>/dev/null; do
-    [ "$(wc -c < "$f")" -lt 10000000 ] || { cp "$f" "$f.1" && : > "$f"; } # emptied, not moved: it is open
+    for f in "$logs/calls.log" "$logs/nokey.log"; do
+      [ "$(wc -c < "$f")" -lt 10000000 ] || { cp "$f" "$f.1" && : > "$f"; } # emptied, not moved: it is open
+    done
     sleep 5 & wait $! || true
   done
   die "agentgateway ended, or its log did"
@@ -215,8 +231,9 @@ serve() {
   vm_ready; [ -x "$AGENTGATEWAY" ] || die "no agentgateway at $AGENTGATEWAY: run ~/.dotfiles/install.sh"
   (umask 077; mkdir -p "$state")
   umask 077
-  for f in calls gateway; do
-    touch "$state/$f.log"; [ "$(wc -c < "$state/$f.log")" -lt 10000000 ] || mv -f "$state/$f.log" "$state/$f.log.1"
+  for f in calls nokey gateway; do
+    touch "$state/$f.log"; [ -w "$state/$f.log" ] || die "not started: $state/$f.log can't be written"
+    [ "$(wc -c < "$state/$f.log")" -lt 10000000 ] || mv -f "$state/$f.log" "$state/$f.log.1"
   done
   trap 'vm_stop "$vm" 2>/dev/null; exit 0' TERM INT HUP
   while :; do
@@ -224,7 +241,7 @@ serve() {
     settings_for claude # for proxy_root
     (make_config) || die "not started"
     (vm_serve "$vm" "$image" "$(cat "$state/sites")" "$(cat "$state/logins")" "$mcp_port" "$proxy_root" \
-      "$AGENTGATEWAY" "$state/config.json" </dev/null | calls >> "$state/calls.log") & run=$!
+      "$AGENTGATEWAY" "$state/config.json" </dev/null | calls | { keep || vm_stop "$vm"; }) & run=$!
     say "started, on 127.0.0.1:$mcp_port"
     while kill -0 "$run" 2>/dev/null; do
       sleep 2 & wait $! || true
@@ -325,7 +342,7 @@ main() {
     header) header "$@" ;;
     config) umask 077; mkdir -p "$state"; make_config "$@" ;; # and this for the tests:
     calls) calls "$@" ;; # only reads agentgateway's log, on stdin
-    log) tail -n "${1:-20}" "$logs/calls.log" | jq -r '[.time[:19] + "Z", (if .allowed then "allowed" else "REFUSED" end), (.role // "-") + (if .machine then "@" + .machine else "" end), .server // "-", .tool // "-", .agent, .why // ""] | @tsv' ;;
+    log) { cat "$logs/calls.log"; cat "$logs/nokey.log" 2>/dev/null || true; } | sort | tail -n "${1:-20}" | jq -r '[.time[:19] + "Z", (if .allowed then "allowed" else "REFUSED" end), (.role // "-") + (if .machine then "@" + .machine else "" end), .server // "-", .tool // "-", .agent, .why // ""] | @tsv' ;;
     status)
       if answers; then echo "$mcp_url answers"; elif [ -n "$mcp_site" ]; then echo "$mcp_url doesn't answer"; else echo "doesn't answer: tail $state/gateway.log"; fi
       list | jq -r '.roles | to_entries[] | "\(.key)\(if .value.box then " (in a box)" else "" end): \(.value.may | to_entries | map("\(.key): \(if .value == "*" then "all" else (.value | join(", ")) end)") | join("; "))"' ;;

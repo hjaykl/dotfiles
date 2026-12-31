@@ -78,6 +78,11 @@ done
 for w in "$tmp/none" ""; do "$gw" config "$w" >/dev/null 2>&1; is "  refused: no such file: '${w##*/}'" "$? $([ "$before" = "$(cat "$state/config.json")" ] && echo kept)" "1 kept"; done
 is "a Mac tells its own, by hash" "$("$gw" hashes north | awk '$2 == "lead"')" "north lead $(hash < <(tr -d '\n' < "$state/key-lead"))"
 callers "$("$gw" hashes north)\n"; is "  a role since gone is left out, and the rest can be used as it is" "$rc $(jq '.mcp.policies.apiKey.keys | length' "$state/config.json")" "0 4"
+line() { jq -nc --arg r "$1" --arg s "$2" '{scope:"request",time:"2026-01-01T00:00:0\($s)Z",agent:"a \",\"role\":null,",tool:"t","http.method":"POST"} + (if $r == "" then {reason:"APIKeyAuth","http.status":401,error:"x"} else {role:$r,machine:"m","mcp.method.name":"initialize","http.status":500,error:"mcp: upstream error: no route"} end)'; }
+printf '#!/bin/bash\n%s\n' "$(declare -f line); line '' 1; line lead 2; line '' 3; sleep 1" > "$tmp/agw2"; chmod +x "$tmp/agw2";
+LOGIN_WEB=x MCP_GATEWAY_BIN="$tmp/agw2" "$gw" serve --here >/dev/null 2>&1
+is "a try with no key is kept apart, and a call to a server that isn't there is kept" "$(wc -l < "$state/nokey.log" | tr -d ' ') $(jq -r '"\(.role) \(.allowed)"' "$state/calls.log")" "2 lead true"
+is "  and the log shows both, in order" "$("$gw" log 5 | cut -f1-3 | cut -c18- | xargs)" "01Z REFUSED - 02Z allowed lead@m 03Z REFUSED -"
 echo '{"mcp":{"policies":{"apiKey":{"mode":"strict","keys":[]},"mcpAuthorization":{"rules":[{}]}}}}' > "$state/config.json"
 "$gw" serve --here >/dev/null 2>&1; is "with no keys it doesn't start" $? 1; rm "$state/config.json"; "$gw" serve --here >/dev/null 2>&1; is "  nor with no config" $? 1
 make; "$gw" serve --here >"$tmp/out" 2>&1; is "  nor without a server's key" "$? $(grep -c LOGIN_WEB "$tmp/out")" "1 1"
@@ -86,6 +91,7 @@ printf '%s\n' '#!/bin/bash' "trap '' PIPE; echo \$\$ > '$tmp/agw.pid'" 'while :;
 here() { rm -f "$tmp/agw.pid"; LOGIN_WEB=x MCP_GATEWAY_BIN="$tmp/bin/agw" "$gw" serve --here >"$tmp/out" 2>&1 & here=$!; for _ in $(seq 50); do [ ! -s "$tmp/agw.pid" ] || break; sleep 0.1; done; sleep 0.5; agw="$(cat "$tmp/agw.pid")"; }
 gone() { for _ in $(seq 20); do kill -0 "$agw" 2>/dev/null || { echo gone; return; }; sleep 0.1; done; kill -9 "$agw"; echo there; }
 here; kill "$here"; wait "$here"; is "told to stop, it takes agentgateway with it" "$? $(gone)" "0 gone"
+chmod 400 "$state/calls.log"; here 2>/dev/null; is "with a log it can't write to it doesn't serve either" "$(gone)" gone; wait "$here"; is "  and ends" $? 1; chmod 600 "$state/calls.log"
 here; pkill -9 -g "$(ps -o pgid= -p "$agw" | tr -d ' ')" jq; is "with no log it doesn't serve" "$(gone)" gone; wait "$here"; is "  and ends" $? 1
 echo '{' > "$conf/local.json"; "$gw" header >/dev/null 2>&1; is "an agent has its key whatever a machine's own file says" $? 0; rm "$conf/local.json"
 no() { printf '%s' "$2" > "$conf/servers.json"; before="$(cat "$state/config.json")"; make; is "refused: $1" "$rc $([ "$before" = "$(cat "$state/config.json")" ] && echo kept)" "1 kept"; has "  and says why" "$out" "$3"; }
@@ -134,20 +140,20 @@ jq '.mcp.targets[].mcp.host = "http://127.0.0.1:9000/mcp"' "$state/config.json" 
 cat > "$in/try.mjs" <<'S'
 import http from "node:http"; import fs from "node:fs"; import { spawn } from "node:child_process";
 // A made-up search server: says what key it was sent, and which page it would have read.
-let read = 0;
-http.createServer((q, s) => { let b = ""; q.on("data", d => b += d); q.on("end", () => {
+let read = 0; const sent = new Set();
+const server = http.createServer((q, s) => { Object.keys(q.headers).forEach(h => sent.add(h)); let b = ""; q.on("data", d => b += d); q.on("end", () => {
   const m = JSON.parse(b || "{}"); if (m.id === undefined) return s.writeHead(202).end();
   if (m.params?.arguments?.fail) return s.writeHead(403).end("no");
   if (m.method === "tools/call") read++;
   const result = m.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } }
     : m.method === "tools/list" ? { tools: ["kagi_search_fetch", "kagi_extract", "secret_tool"].map(name => ({ name, inputSchema: { type: "object" } })) }
     : { content: [{ type: "text", text: "ANSWER " + q.headers.authorization }] };
-  s.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result })); }); }).listen(9000, "127.0.0.1");
+  s.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result })); }); }); server.listen(9000, "127.0.0.1");
 const log = fs.openSync("/tmp/log", "w"); spawn("/program", ["-f", "/in/config.json"], { stdio: ["ignore", log, log] });
 const keys = JSON.parse(process.env.KEYS), url = "http://127.0.0.1:18790/mcp";
 for (let i = 0; i < 100 && !(await fetch(url).catch(() => 0)); i++) await new Promise(r => setTimeout(r, 100));
 const ask = (who, method, params = {}) => send(who, JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }));
-const send = async (who, body) => { const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-agent": "test " + who, ...(who !== "nokey" ? { authorization: "Bearer " + (keys[who] || keys.implementer) } : {}) }, body }); return r.status + " " + (await r.text()).replace(/^event: message\ndata: /, "").trim(); };
+const send = async (who, body) => { const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "x-agent": "test " + who, cookie: "a=b", ...(who !== "nokey" ? { authorization: "Bearer " + (keys[who] || keys.implementer) } : {}) }, body }); return r.status + " " + (await r.text()).replace(/^event: message\ndata: /, "").trim(); };
 const out = {}, call = (who, name, args = {}) => ask(who, "tools/call", { name: "web_" + name, arguments: args });
 out.nokey = await call("nokey", "kagi_search_fetch", { query: "x" }); out.wrong = await call("wrong", "kagi_search_fetch", { query: "x" });
 out.idle = await call("idle", "kagi_search_fetch", { query: "x" }); out.idleList = await ask("idle", "tools/list"); out.other = await call("implementer", "secret_tool"); 
@@ -160,6 +166,7 @@ await fetch(url, { headers: { accept: "text/event-stream", "x-agent": "test get"
 out.broken = await ask("broken", "tools/call", { name: "web_kagi_search_fetch", arguments: { fail: true } });
 out.search = await call("implementer", "kagi_search_fetch", { query: "x" }); out.list = await ask("reviewer", "tools/list");
 out.pages = {}; for (const p of JSON.parse(process.env.PAGES)) { const n = read, a = await call("reviewer", "kagi_extract", p); out.pages[JSON.stringify(p)] = read > n ? "read" : a.includes("refused: not the address") ? "refused" : a; }
+out.sent = [...sent]; server.close(); server.closeAllConnections(); out.away = await call("away", "kagi_search_fetch", { query: "x" });
 await new Promise(r => setTimeout(r, 300)); console.log(JSON.stringify(out)); console.log("LOG"); console.log(fs.readFileSync("/tmp/log", "utf8")); process.exit();
 S
 near='{"url":"http://127.0.0.1/"} {"url":"http://127.1/"} {"url":"http://2130706433/"} {"url":"http://0x7f.0.0.1/"} {"url":"http://0x7f000001/"} {"url":"http://[::1]/"} {"url":"http://[::ffff:10.0.0.1]/"} {"url":"http://localhost:8080/"} {"url":"http://localhost./"} {"url":"http://a.localhost/"} {"url":"http://192.168.1.1/admin"} {"url":"http://10.0.0.5:5000"} {"url":"http://172.16.0.1/"} {"url":"http://169.254.169.254/latest"} {"url":"http://100.100.100.100/"} {"url":"http://printer.local/"} {"url":"http://printer.LOCAL./"} {"url":"http://nas/"} {"url":"http://router.lan:80/"} {"url":"http://pi.home.arpa/"} {"url":"https://mini.tail1234.ts.net/"} {"url":"https://a.example.com@127.0.0.1/"} {"url":"https://a.example.com\\@127.0.0.1/"} {"url":" http://127.0.0.1/"} {"url":"file:///etc/passwd"} {"url":"example.com"} {"url":["http://127.0.0.1/"]} {"URL":"http://127.0.0.1/"} {}'
@@ -190,7 +197,10 @@ is "a call that the server itself turns down was allowed" "$(c broken)" "1 true 
 is "listening for messages is no call" "$(c get)" ""
 is "none of those reached the server" "$(v readBefore)" 0
 has "a role that may search does, with the server's key added" "$(v search)" "ANSWER Bearer the-search-key"
+is "  and in no request who asks, or a cookie" "$(v 'sent | map(select(. == "authorization" or . == "x-agent" or . == "cookie")) | join(" ")')" authorization
 is "  and both are logged" "$(c implementer)" "1 false implementer web secret_tool 1 true implementer web kagi_search_fetch"
+is "a call to a server that isn't there fails" "$(v away | cut -c1)" 5
+is "  and is logged, as allowed, with why" "$(jq -r 'select(.agent == "test away") | "\(.allowed) \(.role) \(has("why"))"' "$tmp/calls")" "true implementer true"
 is "a role is shown its tools only" "$(v list | sed 's/^200 //' | jq -r '[.result.tools[].name] | join(" ")')" "web_kagi_search_fetch web_kagi_extract"
 while read -r p; do is "no page near here: $p" "$(jq -r --arg p "$(jq -c . <<< "$p")" '.pages[$p]' <<< "$r")" refused; done <<< "$(sed 's/} {/}\n{/g' <<< "$near")"
 while read -r p; do is "a public page: $p" "$(jq -r --arg p "$(jq -c . <<< "$p")" '.pages[$p]' <<< "$r")" read; done <<< "$(sed 's/} {/}\n{/g' <<< "$far")"
