@@ -2,14 +2,14 @@
 # test/box.sh: run .bin/box against a fake msb, in a temporary HOME. The fake
 # keeps each "VM" as a folder and runs its commands there with the real git, so
 # bundles really go in and come out. Checks what goes to msb (the network list,
-# no token), that nothing reaches the repo before `box pull`, that pulling
+# no token) with and without a settings file, that nothing reaches the repo before `box pull`, that pulling
 # changes no checked-out file, and that `box rm` keeps the VM whenever a save
 # fails or work is uncommitted. A real VM is not started.
 #
 # test/box.sh [GROUP]: the groups run at once, each in a temporary HOME of its own.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-groups="in out back limits rm keeps-work keeps-saves"
+groups="in settings refused out back limits rm keeps-work keeps-saves keeps-short"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; trap 'rm -rf "$logs"' EXIT; pids=""; failed=0
   for g in $groups; do "$0" "$g" > "$logs/$g" 2>&1 & pids="$pids $!"; done
@@ -25,7 +25,7 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd -P)"
 export HOME="$tmp/home" FAKE="$tmp/fake" BOX_MSB="$tmp/bin/msb"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$tmp/gitconfig"
-unset XDG_STATE_HOME GIT_DIR GIT_WORK_TREE REX_BLOCK
+unset XDG_CONFIG_HOME XDG_STATE_HOME GIT_DIR GIT_WORK_TREE REX_BLOCK
 token="sk-ant-oat-THIS-IS-THE-TOKEN"
 export OSC7577_TOKEN=rex-token-stays-out
 mkdir -p "$HOME" "$FAKE" "$tmp/bin"
@@ -69,13 +69,18 @@ case "$1" in
     name="$1"; shift; [ "$1" = -- ] && shift
     [ "$(cat "$vm/$name/state" 2>/dev/null)" = Running ] || { echo "not running" >&2; exit 1; }
     case "$1" in
+      bash) ;; # the image's recipe
       claude | pi)
         printf '%s\n' "$*" >> "$FAKE/agent"
         cat "$FAKE/log" > "$vm/$name/logs/runtime.log" 2>/dev/null
         while [ -e "$FAKE/hold" ]; do sleep 0.1; done
         if [ -s "$FAKE/edit" ]; then f="$(cat "$FAKE/edit")"; { sed 1q "$f"; echo "# it's longer now, with a quote left open"; sed 1d "$f"; } > "$f.new"; cat "$f.new" > "$f"; fi
         exit 0 ;;
-      *) guest "$name" "$@" ;;
+      *)
+        # $FAKE/short: "BYTES word": a command with that word in it gives that many bytes, and exit 0.
+        read -r bytes word < "$FAKE/short" 2>/dev/null || word=""
+        if [ -n "$word" ]; then case "$*" in *"$word"*) guest "$name" "$@" | { head -c "$bytes"; cat >/dev/null; }; exit 0 ;; esac; fi
+        guest "$name" "$@" ;;
     esac ;;
 esac
 FAKE_MSB
@@ -85,10 +90,22 @@ cat > "$tmp/bin/sysctl" <<'S'
 #!/bin/sh
 cat "$FAKE/memsize"
 S
-chmod +x "$tmp/bin/sysctl"; export PATH="$tmp/bin:$PATH"
+# Names and where they are: "name address" a line in $FAKE/dns. Not the network's.
+cat > "$tmp/bin/dscacheutil" <<'S'
+#!/bin/sh
+awk -v n="${5}" '$1 == n { print "name: " n; print ($2 ~ /:/ ? "ipv6_address: " : "ip_address: ") $2 }' "$FAKE/dns"
+S
+# The real one, or what $FAKE/pgrep says it exits with.
+cat > "$tmp/bin/pgrep" <<'S'
+#!/bin/sh
+[ ! -s "$FAKE/pgrep" ] || exit "$(cat "$FAKE/pgrep")"
+exec /usr/bin/pgrep "$@"
+S
+chmod +x "$tmp/bin/sysctl" "$tmp/bin/dscacheutil" "$tmp/bin/pgrep"; : > "$FAKE/dns"; export PATH="$tmp/bin:$PATH"
 echo 34359738368 > "$FAKE/memsize"
 # A token anything could leak from: the environment is where one would be.
 export CLAUDE_CODE_OAUTH_TOKEN="$token" AI_GATEWAY_API_KEY="$token"
+export ANTHROPIC_API_KEY='$MSB_ANTHROPIC_API_KEY' # what msb puts in the VM
 
 # --- Helpers ----------------------------------------------------------------
 ok() { echo "ok   $1"; }
@@ -100,7 +117,7 @@ run() { # words...: box in the repo; $out, $rc
   printf '%s\n' "$out" >> "$tmp/all-output"
 }
 fresh() { # a repo with two commits, an uncommitted edit and an ignored file; no boxes
-  rm -rf "$FAKE/vm" "$HOME/.local" "$tmp/repo"; : > "$FAKE/calls"; : > "$FAKE/agent"; : > "$FAKE/fail"
+  rm -rf "$FAKE/vm" "$HOME/.local" "$tmp/repo"; : > "$FAKE/calls"; : > "$FAKE/agent"; : > "$FAKE/fail"; : > "$FAKE/short"; : > "$FAKE/pgrep"
   repo="$tmp/repo"; git init -q "$repo"
   echo one > "$repo/a.txt"; echo .env > "$repo/.gitignore"; git -C "$repo" add .; git -C "$repo" commit -qm one
   echo two >> "$repo/a.txt"; git -C "$repo" commit -qam two
@@ -124,7 +141,90 @@ keeps() { # name: rm must fail and leave the VM
   is "  and never asks msb to delete" "$(grep -c '^<rm>' "$FAKE/calls")" 0
 }
 
+settings() { mkdir -p "$HOME/.config/box"; cat > "$HOME/.config/box/settings.json"; }
+logins() { tr -s ' \n' ' ' < "$FAKE/secret-conf"; }
+refused() { # name, words the reason has; the settings on stdin
+  settings; : > "$FAKE/calls"; run "${kind:-claude}" hi
+  is "refused: $1" "$rc $(grep -c '^<run>' "$FAKE/calls") $(ls "$HOME/.local/state/box" 2>/dev/null)" "1 0 "
+  has "  and says why" "$out" "$2"
+}
+
 case "$group" in
+settings) # --- A machine's own settings
+fresh; settings <<'S'
+{ "claude": { "address": "https://models.example.com/anthropic/", "variable": "ANTHROPIC_API_KEY", "headers": ["x-api-key"], "login": "box/claude-two", "model": "claude-other" },
+  "pi": { "address": "https://api.copilot.example", "variable": "COPILOT_GITHUB_TOKEN", "headers": ["authorization"], "login": "box/copilot", "model": "github-copilot/some/model" },
+  "registry": { "address": "https://npm.example.com/team", "login": "box/npm" },
+  "reach": ["docs.example.com", "https://files.example.com:8443", "docs.example.com"] }
+S
+new_box claude hi
+is "claude works with another address, login and registry" "$rc" 0
+is "the network list is exactly those" "$(arg_after --net-rule)" "allow@models.example.com:tcp:443,allow@npm.example.com:tcp:443,allow@docs.example.com:tcp:443,allow@files.example.com:tcp:8443"
+is "all else is refused" "$(arg_after --net-default)" deny
+is "one list, and no private address" "$(grep '^<run>' "$FAKE/calls" | grep -oE '<--(net-rule|no-dns-rebind-protection|net|net-default-[a-z]+)>' | tr -d '\n')" "<--net-rule>"
+has "the other port is looked into too" "$(grep '^<run>' "$FAKE/calls")" "<--tls-intercept><--tls-intercept-port><443><--tls-intercept-port><8443>"
+is "exactly those logins, each for its own address" "$(logins)" "ANTHROPIC_API_KEY: value: store: box/claude-two allow: [models.example.com] substitution: headers: true header_fields: [x-api-key] BOX_NPM_LOGIN: value: store: box/npm allow: [npm.example.com] substitution: headers: true header_fields: [authorization] "
+is "claude is told the address and model" "$(jq -r '.env.ANTHROPIC_BASE_URL, .model' "$g/home/node/.claude/settings.json" | xargs)" "https://models.example.com/anthropic claude-other"
+is "and doesn't ask about the key" "$(jq -r '.customApiKeyResponses.approved[]' "$g/home/node/.claude.json")" "SB_ANTHROPIC_API_KEY"
+is "npm is told its registry, with a placeholder" "$(cat "$g/home/node/.npmrc")" "$(printf 'registry=https://npm.example.com/team/\n//npm.example.com/team/:_authToken=${BOX_NPM_LOGIN}')"
+has "the agent is told what else it reaches" "$(cat "$g/home/node/.claude/CLAUDE.md")" "- files.example.com:8443"
+echo '{"claude":' > "$HOME/.config/box/settings.json"; run --resume "$id"
+is "a box that is there doesn't need the file" "$rc" 0
+echo "start" > "$FAKE/fail"; run --resume "$id"; has "and names its own logins when it doesn't start" "$out" "secret set box/claude-two"
+fresh; settings <<'S'
+{ "pi": { "address": "https://api.copilot.example", "variable": "COPILOT_GITHUB_TOKEN", "headers": ["authorization"], "login": "box/copilot", "model": "github-copilot/some/model" } }
+S
+new_box pi hi
+is "pi too, with the public registry" "$rc $(arg_after --net-rule)" "0 allow@api.copilot.example:tcp:443,allow@registry.npmjs.org:tcp:443"
+is "pi is told the provider, model and address" "$(jq -r '.defaultProvider, .defaultModel' "$g/home/node/.pi/agent/settings.json" | xargs) $(jq -c . "$g/home/node/.pi/agent/models.json")" 'github-copilot some/model {"providers":{"github-copilot":{"baseUrl":"https://api.copilot.example"}}}'
+fresh; new_box claude hi
+is "what the file leaves out is as without it" "$(arg_after --net-rule)$(logins)" "allow@api.anthropic.com:tcp:443,allow@registry.npmjs.org:tcp:443CLAUDE_CODE_OAUTH_TOKEN: value: store: box/claude allow: [api.anthropic.com] substitution: headers: true header_fields: [authorization] "
+is "  and nothing is written inside" "$(ls -A "$g/home/node")" ""
+# A private address, named as allowed: first, then no other private one, then the rest.
+echo "npm.example.com 10.1.2.3" > "$FAKE/dns"
+fresh; settings <<'S'
+{ "registry": { "address": "https://npm.example.com:8443" }, "private": ["NPM.example.com:8443"] }
+S
+new_box claude hi
+is "a private address the file names is reached, and no other" "$rc $(arg_after --net-rule)" "0 allow@npm.example.com:tcp:8443,deny@private,deny@100.64.0.0/10,deny@link-local,deny@loopback,deny@meta,allow@api.anthropic.com:tcp:443"
+has "  and msb gives its address" "$(grep '^<run>' "$FAKE/calls")" "<--no-dns-rebind-protection>"
+is "a registry without a login gets none" "$(grep -c BOX_NPM_LOGIN "$FAKE/secret-conf") $(cat "$g/home/node/.npmrc")" "0 registry=https://npm.example.com:8443/"
+fresh; echo '{"private":["api.anthropic.com:443"]}' | settings; new_box claude hi
+has "the usual address can be a private one too" "$(arg_after --net-rule)" "allow@api.anthropic.com:tcp:443,deny@private"
+# A proxy that opens HTTPS.
+is "no other root is believed unless the file says so" "$(grep -cE '<--(tls-upstream|tls-no-verify|trust-host|insecure)' "$FAKE/calls")" 0
+fresh; echo '-----BEGIN CERTIFICATE-----' > "$HOME/root of proxy.pem"; echo '{"proxy_root":"~/root of proxy.pem"}' | settings; new_box claude hi
+is "the proxy's root is believed, on the way out only" "$(arg_after --tls-upstream-ca-cert) $(grep -cE '<--(tls-no-verify|trust-host|insecure)' "$FAKE/calls")" "$HOME/root of proxy.pem 0"
+is "  and the network list is as ever" "$(arg_after --net-rule)" "allow@api.anthropic.com:tcp:443,allow@registry.npmjs.org:tcp:443"
+: > "$FAKE/calls"; echo "snap ls box-image" > "$FAKE/fail"; run image
+is "box image believes it too, msb in between" "$rc $(grep -c "^<pull>.*<--ca-certs><$HOME/root of proxy.pem>" "$FAKE/calls") $(arg_after --tls-upstream-ca-cert) $(grep -c '^<run>.*<--tls-intercept>' "$FAKE/calls")" "0 1 $HOME/root of proxy.pem 1"
+rm "$HOME/.config/box/settings.json"; : > "$FAKE/calls"; run image
+is "without the file, box image is as it was" "$rc $(grep -c '^<run>' "$FAKE/calls") $(grep -cE '^<pull>|<--tls' "$FAKE/calls")" "0 1 0"
+;;
+refused) # --- Settings that can't be used: nothing is started
+fresh; : > "$FAKE/secret-conf"; mkdir -p "$HOME/.local/state/box"
+printf '%s\n' "vpn.example.com 10.1.2.3" "tail.example.com 100.85.1.2" "six.example.com fd12::1" "both.example.com 192.0.2.1" "both.example.com 192.168.1.4" > "$FAKE/dns"
+refused "a wildcard" "wildcard" <<< '{"reach":["*.example.com"]}'
+refused "plain http" "plain http" <<< '{"registry":{"address":"http://npm.example.com"}}'
+refused "another scheme" "isn't https" <<< '{"reach":["ftp://files.example.com"]}'
+for h in vpn tail six both; do
+  refused "a private address ($h)" 'add "'$h'.example.com:443" to "private"' <<< '{"reach":["'$h'.example.com"]}'
+done
+refused "a private address, when another port of it is named" 'add "vpn.example.com:443"' <<< '{"reach":["vpn.example.com"],"private":["vpn.example.com:8443"]}'
+for h in localhost printer.local db.internal; do refused "a local name ($h)" "not a public site" <<< '{"reach":["'$h'"]}'; done
+for h in 10.0.0.5 8.8.8.8 '[::1]'; do refused "a number ($h)" "is a number" <<< '{"reach":["'$h'"]}'; done
+for h in 0x7f000001 intranet a..example.com 'user@example.com' 'a.example.com,allow@public'; do refused "no site's name ($h)" "full name" <<< '{"reach":["'$h'"]}'; done
+refused "a proxy's root that isn't there" "no certificate" <<< '{"proxy_root":"/nowhere/root.pem"}'
+refused "a port that is none" "no usable port" <<< '{"reach":["a.example.com:443:tcp"]}'
+refused "a path where a whole site is meant" "leave out /only" <<< '{"reach":["a.example.com/only"]}'
+refused "a setting there isn't" 'no setting "raech"' <<< '{"raech":["a.example.com"]}'
+refused "an agent with its login left out" "claude.login is missing" <<< '{"claude":{"address":"https://a.example.com","variable":"X","headers":["x-api-key"]}}'
+refused "every header" "claude.headers is missing or not usable" <<< '{"claude":{"address":"https://a.example.com","variable":"X","headers":["*"],"login":"l"}}'
+refused "a file that isn't JSON" "can't be used" <<< '{"reach":'
+kind=pi; refused "pi with no provider for its model" "provider/model" <<< '{"pi":{"address":"https://a.example.com","variable":"X","headers":["x"],"login":"l","model":"m"}}'
+rm "$HOME/.config/box/settings.json"; ln -s "$HOME/gone.json" "$HOME/.config/box/settings.json"; run claude hi
+is "a link to a file that is gone isn't no file" "$rc $(grep -c '^<run>' "$FAKE/calls")" "1 0"
+;;
 in) # --- Code in
 fresh; before="$(snapshot)"; objs="$(objects)"; new_box claude "fix it"
 is "box claude works" "$rc" 0
@@ -176,6 +276,15 @@ talk; : > "$FAKE/agent"; run --resume "$id" "go on"
 is "resume starts it again, in its conversation" "$rc $(cat "$FAKE/agent")" "0 claude --dangerously-skip-permissions --resume $id go on"
 run --resume 11111111-1111-1111-1111-111111111111; is "an unknown id is refused" "$rc" 1
 run ls; has "ls shows it" "$out" "$id"
+# Two at once: the second is refused, and the first goes on.
+touch "$FAKE/hold"; (run --resume "$id" "first"; echo "$rc" > "$tmp/first") & held=$!
+for i in $(seq 1 50); do pgrep -f " exec -[t] .* box-$id -- " >/dev/null && break; sleep 0.1; done
+: > "$FAKE/calls"; run --resume "$id" "second"
+is "a second --resume is refused, and touches nothing" "$rc $(grep -cE '^<(start|stop|exec|rm)>' "$FAKE/calls")" "1 0"
+has "  and says why" "$out" "an agent is still at work"
+is "  and the first goes on" "$(cat "$FAKE/vm/box-$id/state") $(kill -0 $held && echo there)" "Running there"
+rm -f "$FAKE/hold"; wait $held; is "  to its own end" "$(cat "$tmp/first") $(grep -c second "$FAKE/agent")" "0 0"
+echo 2 > "$FAKE/pgrep"; run --resume "$id"; is "nor when it can't tell" "$rc $(grep -c 't tell whether' <<< "$out")" "1 1"; : > "$FAKE/pgrep"
 # What msb logs of refusals (0.8.7's own lines): a faked name keeps its address.
 cat > "$FAKE/log" <<'LOG'
 2026-12-31T13:35:04.082140Z DEBUG microsandbox_network::engine::dns::forwarder: DNS query denied by network policy domain=example.com
@@ -217,7 +326,7 @@ fresh; new_box claude; talk; work x; echo more >> "$w/a.txt"; git -C "$w" stash 
 ;;
 keeps-saves) # --- rm, when a save or a check fails
 fresh; new_box claude; talk; work x; touch "$FAKE/hold"; (run --resume "$id") & held=$!
-for i in $(seq 1 50); do pgrep -f " exec -t .* box-$id -- " >/dev/null && break; sleep 0.1; done
+for i in $(seq 1 50); do pgrep -f " exec -[t] .* box-$id -- " >/dev/null && break; sleep 0.1; done
 keeps "rm keeps it: an agent is still in it"; rm -f "$FAKE/hold"; wait $held
 run rm "$id"; is "  and lets it go once that has ended" "$rc $(vm)" "0 gone"
 fresh; new_box claude; talk; work x; echo "bundle create" > "$FAKE/fail"; keeps "rm keeps it: the bundle fails"
@@ -226,11 +335,25 @@ fresh; new_box claude; talk; work x; echo "status --porcelain" > "$FAKE/fail"; k
 fresh; new_box claude; talk; work x; echo "start" > "$FAKE/fail"; keeps "rm keeps it: it won't start"
 fresh; new_box claude; talk; work x; rm -rf "$HOME/.local/state/box/$id/commits.bundle"; mkdir -p "$HOME/.local/state/box/$id/commits.bundle/x"; keeps "rm keeps it: the bundle can't be written"
 ;;
+keeps-short) # --- rm, when a save comes out short and nothing says so
+for n in 0 40 200; do
+  fresh; new_box claude; talk; work x; echo "$n bundle create" > "$FAKE/short"; keeps "rm keeps it: $n bytes of the commits"
+  has "  for that reason" "$out" "commits don't read back"
+done
+for n in 0 40 100; do
+  fresh; new_box claude; talk; work x; echo "$n tar " > "$FAKE/short"; keeps "rm keeps it: $n bytes of the conversation"
+  has "  for that reason" "$out" "conversation doesn't read back"
+done
+fresh; new_box claude; talk; work x; echo 3 > "$FAKE/pgrep"; keeps "rm keeps it: it can't tell whether an agent is in it"
+has "  for that reason" "$out" "couldn't tell whether an agent"
+: > "$FAKE/pgrep"; echo "0 echo yes" > "$FAKE/short"; keeps "rm keeps it: it can't tell whether there is a conversation"
+has "  for that reason" "$out" "couldn't look for its conversation"
+;;
 esac
 
 # --- The token --------------------------------------------------------------
 cat "$FAKE"/calls "$FAKE/secret-conf" "$tmp/all-output" > "$tmp/seen"; find "$HOME/.local/state/box" -type f -exec cat {} + >> "$tmp/seen"
 is "$group: no token in any argument, output or saved file" "$(grep -ac -e "$token" -e "$OSC7577_TOKEN" "$tmp/seen")" 0
-is "box never reads the keychain" "$(cat "$box" "$root"/.bin/lib/box-*.sh | grep -cE 'security (find|dump)|secret (get|show)')" 0
+is "box never reads the keychain" "$(cat "$box" "$root"/.bin/lib/box-*.sh | grep -cE 'security (find-(generic|internet)|dump)|secret (get|show)')" 0
 
 [ $fails = 0 ] || { echo "$group: $fails failed"; exit 1; }

@@ -12,5 +12,8 @@
 # The board tools install their two packages here (npm ci in board/): generated.
 /board/node_modules/
 
+# box's settings: a machine's own (its models, sites and registry), and this repo is public
+/.config/box/
+
 # The dispatcher's profiles: on the mini a link into the jobs repo (~/Dev/jobs), per machine
 .config/agents/profiles.json

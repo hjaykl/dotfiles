@@ -16,20 +16,47 @@ vm_state() { # vm
   printf '%s\n' "$all" | awk -v n="$1" '$1 == n { s = $2 } END { print s ? s : "none" }'
 }
 
-# The one definition of what a box may reach and which login it gets. The login is
+# The one definition of what a box may reach and which logins it gets. A login is
 # a name in msb's keychain store: msb swaps it in on the Mac, only on the way to
-# that address and only in those headers. Inside there is a placeholder.
-vm_create() { # vm image memory address variable login headers file-to-copy path-inside
-  local conf rc=0; conf="$(mktemp "${TMPDIR:-/tmp}/box-login.XXXXXX")"
-  printf '%s:\n  value:\n    store: %s\n  allow: [%s]\n  substitution:\n    headers: true\n    header_fields: [%s]\n' \
-    "$5" "$6" "$4" "$7" > "$conf"
+# that host and only in those headers. Inside there is a placeholder.
+#   sites:  "host:port" a line, with " private" after one that may be on a private address
+#   logins: "variable name-in-the-store host headers" a line
+#   root:   a certificate file to believe besides the Mac's own, or empty
+# The root is for msb's own way out: inside, every certificate is msb's, so the VM needs
+# none of the Mac's (--trust-host-cas).
+vm_create() { # vm image memory sites logins file-to-copy path-inside root
+  local conf rules ports="" p rc=0; conf="$(mktemp "${TMPDIR:-/tmp}/box-login.XXXXXX")"
+  printf '%s\n' "$5" | while read -r variable login host headers; do
+    printf '%s:\n  value:\n    store: %s\n  allow: [%s]\n  substitution:\n    headers: true\n    header_fields: [%s]\n' \
+      "$variable" "$login" "$host" "$headers"
+  done > "$conf"
+  rules="$(printf '%s\n' "$4" | vm_rules)"
+  # msb looks inside port 443 only, unless told of others.
+  for p in $(printf '%s\n' "$4" | awk '{ sub(/.*:/, "", $1) } $1 != 443 && !seen[$1]++ { print $1 }'); do
+    ports="${ports:---tls-intercept-port 443} --tls-intercept-port $p"
+  done
+  case "$rules" in *deny@*) ports="$ports --no-dns-rebind-protection" ;; esac
   # Port and interception both matter: without them a refused address looks open.
   # The debug log is the only place 0.8.7 writes what it refused (vm_blocked).
+  # shellcheck disable=SC2086
   "$MSB" run -q -d -n "$1" --from-snapshot "$2" -c 4 -m "$3" --root-disk 20G \
-    --net-default deny --net-rule "allow@$4:tcp:443,allow@registry.npmjs.org:tcp:443" --tls-intercept \
-    --secret-conf "$conf" --log-level debug --copy-file "$8:$9" -- sleep infinity >/dev/null || rc=$?
+    --net-default deny --net-rule "$rules" --tls-intercept $ports ${8:+--tls-upstream-ca-cert "$8"} \
+    --secret-conf "$conf" --log-level debug --copy-file "$6:$7" -- sleep infinity >/dev/null || rc=$?
   rm -f "$conf"; return $rc
 }
+
+# By itself msb gives no private address for any name, and can only be told to for all
+# of them. The first rule that fits counts, so: the private sites that are allowed, then
+# no private address, then the rest. (Its `private` leaves out 100.64.0.0/10, which is
+# Tailscale's; `host` can't be in the list, as that stops DNS.)
+vm_rules() { # sites on stdin
+  awk '{ rule = "allow@" $1; sub(/:[0-9]+$/, ":tcp&", rule) }
+    $2 == "private" { first = first rule ","; next } { rest = rest "," rule }
+    END { print first (first ? "deny@private,deny@100.64.0.0/10,deny@link-local,deny@loopback,deny@meta" : "") (first ? rest : substr(rest, 2)) }'
+}
+
+# How to store a login, for a message.
+vm_login_how() { printf '%s secret set %s' "$MSB" "$1"; }
 
 vm_start() { "$MSB" start -q "$1" >/dev/null; }
 vm_stop() { "$MSB" stop -q "$1" >/dev/null; }
@@ -39,13 +66,15 @@ vm_run() { # vm words...: run it, with its output here
   local vm="$1"; shift
   "$MSB" exec --no-tty --no-stdin -u node -e HOME=/home/node "$vm" -- "$@"
 }
+vm_drop_file() { "$MSB" exec --no-tty --no-stdin "$1" -- rm -f "$2"; } # vm path: as root, whose file it is
 vm_terminal() { # vm folder words...: run it in this terminal
   local vm="$1" dir="$2"; shift 2
   "$MSB" exec -t -u node -w "$dir" -e HOME=/home/node -e COLORTERM=truecolor "$vm" -- "$@"
 }
 
 # Whether an agent is in it, in some terminal of this Mac: 0 yes, 1 no, else unknown.
-vm_attached() { pgrep -f " exec -t .* $1 -- " >/dev/null; }
+# The [t] keeps it from finding another such look.
+vm_attached() { pgrep -f " exec -[t] .* $1 -- " >/dev/null; }
 
 # What it was refused, one a line: a site's name, or "name at address:port" when it
 # went to an address itself, where the name is only what it claimed. 0.8.7 logs no
@@ -59,9 +88,12 @@ vm_blocked() { # vm
 vm_image_exists() { "$MSB" snap ls "$1" >/dev/null 2>&1; }
 
 # Makes the image: a VM from Node's own, the recipe run in it, a snapshot of that.
-vm_image_build() { # image recipe
+# With a root certificate (vm_create's), msb is in between here too, so that npm in the
+# VM needs to know of msb only.
+vm_image_build() { # image recipe root
   local vm="$1-build" rc=0
-  "$MSB" run -q -d -n "$vm" --replace -c 4 -m 4G "$BOX_BASE_IMAGE" --copy-file "$2:/recipe.sh" -- sleep 3600 >/dev/null || return 1
+  [ -z "$3" ] || "$MSB" pull -q --ca-certs "$3" "$BOX_BASE_IMAGE" >/dev/null || return 1
+  "$MSB" run -q -d -n "$vm" --replace -c 4 -m 4G ${3:+--tls-intercept --tls-upstream-ca-cert "$3"} "$BOX_BASE_IMAGE" --copy-file "$2:/recipe.sh" -- sleep 3600 >/dev/null || return 1
   { "$MSB" exec --no-tty --no-stdin "$vm" -- bash /recipe.sh && "$MSB" stop -q "$vm" >/dev/null &&
     "$MSB" snap create -q "$1" --sandbox "$vm" --name ready >/dev/null; } || rc=1
   "$MSB" stop -q "$vm" >/dev/null 2>&1; "$MSB" rm -q "$vm" >/dev/null 2>&1

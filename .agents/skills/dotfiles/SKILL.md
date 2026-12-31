@@ -27,7 +27,7 @@ You may be working in some other project when this comes up. Make the change in 
 | `.config/opencode/` | opencode | Not installed on every machine. |
 | `.config/wt/roots` | Folders `wt` / the worktree popup list repos from | |
 | `.config/agents/trusted-roots` | Folders whose repos Claude Code and pi trust without a dialog (and all subfolders) | Applied by `~/.bin/agent-trust` (install runs it). A new agent stuck on a trust dialog: add its root here and run `agent-trust`, with Jacob's OK. |
-| `.bin/` → `~/.bin` | Scripts on PATH: `wt`/`wt-ui` (worktrees as Rex sessions), `nvr`/`nvim-*` (session nvim), `rex-agent`, `ask-review` (a split for his comments), `hunk-open`, `lazygit-*`, `kill-port`, `new-app`, `vb-as`, `box` (a coding agent in its own small VM: `box claude`, `box pi`; its header has the commands) | `.bin/lib/` holds helpers (`nvim-session.sh`, `wt-list.lua`). |
+| `.bin/` → `~/.bin` | Scripts on PATH: `wt`/`wt-ui` (worktrees as Rex sessions), `nvr`/`nvim-*` (session nvim), `rex-agent`, `ask-review` (a split for his comments), `hunk-open`, `lazygit-*`, `kill-port`, `new-app`, `vb-as`, `box` (a coding agent in its own small VM: `box claude`, `box pi`; its header has the commands. A machine's own model, login, registry, extra sites and proxy root go in `~/.config/box/settings.json`, never in this repo: `.bin/lib/box-settings.sh` has the format) | `.bin/lib/` holds helpers (`nvim-session.sh`, `wt-list.lua`). |
 | `board/` | A local Vercel Board server (`npm ci` by install) | Repo-only, not linked into `$HOME`. |
 | `Brewfile`, `install-npm.sh`, `install.sh` | What a fresh machine installs | See below. |
 | `docs/plans/` | Design notes and plans | |
@@ -67,7 +67,7 @@ You may be working in some other project when this comes up. Make the change in 
 | pi | `/reload` in pi (extensions, skills). `AGENTS.md` at the next start. |
 | `.agents/AGENTS.md` | Both agents read it at start: new sessions get it. |
 | `.bin/agent-trust` | Test with `test/agent-trust.sh` (10 runs at once in a temporary HOME, with and without a stale lock). `test/` stays in the repo, not stowed. |
-| `.bin/box`, `.bin/lib/box-*.sh` | Test with `test/box.sh` (a fake `msb`, no VM). After a change to `box-image.sh`, `box image`. A new `msb` pin (`install.sh`) needs each login stored again: `~/.microsandbox/bin/msb secret set box/claude`. |
+| `.bin/box`, `.bin/lib/box-*.sh` | Test with `test/box.sh` (a fake `msb`, no VM). After a change to `box-image.sh`, `box image`. A change to `~/.config/box/settings.json` is for new boxes. A new `msb` pin (`install.sh`) needs each login stored again: `~/.microsandbox/bin/msb secret set box/claude`. |
 | A new file anywhere | `cd ~/.dotfiles && stow --target="$HOME" --restow .` |
 | A new shared skill | Restow, then link it into `~/.claude/skills` (re-run `./install.sh`, or `ln -s ../../.agents/skills/<name> ~/.claude/skills/<name>` if `~/.claude/skills` is a real folder) |
 

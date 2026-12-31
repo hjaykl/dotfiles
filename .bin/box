@@ -13,6 +13,10 @@
 # ID can be the start of one. Only commits go in and come out, as git bundles; inside
 # it is an ordinary clone. The agent asks for no permission: the VM is the limit. It
 # reaches its model and npm only, and its login stays in the keychain (lib/box-msb.sh).
+# Another model, login or registry for this Mac, and more sites: ~/.config/box/settings.json
+# (lib/box-settings.sh has the format).
+# Closing its tab ends the agent and not the box: what the agent started goes on running
+# in there, until the box is resumed and its agent ends, or `box rm`.
 # A box is stopped when its agent ends, and kept until `box rm`, which saves to
 # ~/.local/state/box/ID. Tests: test/box.sh.
 set -euo pipefail
@@ -23,6 +27,8 @@ me="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" # as called (~/.bin/box): R
 lib="$(dirname "$(readlink -f "$0")")/lib"
 # shellcheck source=lib/box-msb.sh
 . "$lib/box-msb.sh"
+# shellcheck source=lib/box-settings.sh
+. "$lib/box-settings.sh"
 boxes="${XDG_STATE_HOME:-$HOME/.local/state}/box"
 BOX_BASE_IMAGE=node:24-trixie-slim
 image="box-image-$({ echo "$BOX_BASE_IMAGE"; cat "$lib/box-image.sh"; } | shasum -a 256 | cut -c1-12)"
@@ -51,7 +57,7 @@ wake() {
     none) die "$id is deleted; what was saved is in $boxes/$id" ;;
   esac
   one_at_a_time
-  vm_start "$vm" || die "$id didn't start$(login_hint "$(known agent)")"
+  vm_start "$vm" || die "$id didn't start$([ ! -f "$boxes/$id/logins" ] || login_hint "$(known logins)")"
   started=1
 }
 sleep_again() { [ "$started" = 0 ] || vm_stop "$vm" || say "$id is still running"; }
@@ -69,17 +75,16 @@ one_message() {
   [ $# -lt 2 ] || case "$1" in -*) ;; *) case "$2" in -*) ;; *) die "put the message in quotes: \"$*\"" ;; esac ;; esac
 }
 
-# What each agent is given: its model's address, the variable and headers its login
-# goes in, and the login's name in msb's store.
-agent_login() {
-  case "$1" in
-    claude) address=api.anthropic.com variable=CLAUDE_CODE_OAUTH_TOKEN login=box/claude headers=authorization ;;
-    pi) address=ai-gateway.vercel.sh variable=AI_GATEWAY_API_KEY login=box/ai-gateway headers="authorization, x-api-key" ;;
-  esac
+login_hint() { # logins, as settings_for gives them
+  printf '. If a login is missing, store it (it asks, and shows nothing):'
+  printf '%s\n' "$1" | while read -r _ login _; do printf '\n  '; vm_login_how "$login"; done
 }
-login_hint() {
-  local address variable login headers; agent_login "$1"
-  printf '. If its login is missing, store it (it asks, and shows nothing): %s secret set %s' "$MSB" "$login"
+
+# Two agents in one conversation would write over each other, and the first to end
+# would stop the VM under the other.
+nobody_in() {
+  local rc=0; vm_attached "$vm" || rc=$?
+  case $rc in 0) die "an agent is still at work in $id: end it first" ;; 1) ;; *) die "couldn't tell whether an agent is in $id, so it is left as it is" ;; esac
 }
 
 # Tells the terminal how to bring this back (OSC 7577; the trust rule is in Rex's
@@ -120,8 +125,35 @@ agent() { # words for the agent...
   return $rc
 }
 
+# Writes this Mac's settings (settings_for's) where the agent and npm look for them.
+tell_agent() { # claude|pi
+  [ -n "$url$registry$more" ] || return 0
+  # shellcheck disable=SC2016
+  vm_run "$vm" sh -euc 'kind="$1" url="$2" model="$3" registry="$4" login="$5" more="$6"
+    edit() { f="$1"; shift; mkdir -p "${f%/*}"; [ -s "$f" ] || echo "{}" > "$f"; jq "$@" "$f" > "$f.new"; mv "$f.new" "$f"; }
+    note="$HOME/.claude/CLAUDE.md"; [ "$kind" = claude ] || note="$HOME/.pi/agent/AGENTS.md"; mkdir -p "${note%/*}"
+    if [ -n "$url" ] && [ "$kind" = claude ]; then
+      edit "$HOME/.claude/settings.json" --arg url "$url" --arg model "$model" \
+        ".env.ANTHROPIC_BASE_URL = \$url | if \$model == \"\" then . else .model = \$model end"
+      # Claude asks about a key it finds in the environment, unless its end is listed here.
+      edit "$HOME/.claude.json" --arg key "${ANTHROPIC_API_KEY:-}" \
+        "if \$key == \"\" then . else .customApiKeyResponses.approved = [\$key[-20:]] end"
+    elif [ -n "$url" ]; then
+      edit "$HOME/.pi/agent/settings.json" --arg model "$model" \
+        ".defaultProvider = (\$model | split(\"/\")[0]) | .defaultModel = (\$model | sub(\"^[^/]*/\"; \"\"))"
+      edit "$HOME/.pi/agent/models.json" --arg url "$url" --arg model "$model" \
+        ".providers[\$model | split(\"/\")[0]].baseUrl = \$url"
+    fi
+    if [ -n "$registry" ]; then
+      echo "registry=https://$registry" > "$HOME/.npmrc"
+      [ -z "$login" ] || echo "//$registry:_authToken=\${BOX_NPM_LOGIN}" >> "$HOME/.npmrc"
+    fi
+    [ -z "$more" ] || printf "\nThis box also reaches, over https:\n%s\n" "$more" >> "$note"' \
+    sh "$1" "$url" "$model" "$registry" "$registry_login" "$(printf %s "$more" | awk '{ print "- " $1 }')"
+}
+
 new() { # claude|pi [--memory SIZE] words...
-  local kind="$1" memory=4G repo branch base dirty bundle address variable login headers; shift
+  local kind="$1" memory=4G repo branch base dirty bundle reach logins url model registry registry_login more proxy_root; shift
   case "${1:-}" in
     --memory) memory="${2:-}"; shift; [ $# -eq 0 ] || shift ;;
     --memory=*) memory="${1#*=}"; shift ;;
@@ -131,6 +163,7 @@ new() { # claude|pi [--memory SIZE] words...
   repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git repo"
   branch="$(git symbolic-ref --quiet --short HEAD)" || die "no branch is checked out here"
   base="$(git rev-parse --verify --quiet HEAD)" || die "$branch has no commits"
+  settings_for "$kind"
   vm_ready
   vm_image_exists "$image" || die "no image yet, or it changed: box image"
   one_at_a_time
@@ -138,16 +171,16 @@ new() { # claude|pi [--memory SIZE] words...
   [ "$dirty" = 0 ] || say "$dirty uncommitted change$([ "$dirty" = 1 ] || echo s) here stay behind: the box gets what is committed on $branch"
 
   id="$(uuidgen | tr 'A-Z' 'a-z')" vm="box-$id"
-  agent_login "$kind"
   bundle="$(mktemp "${TMPDIR:-/tmp}/box-in.XXXXXX")"
   git bundle create -q "$bundle" "refs/heads/$branch" || { rm -f "$bundle"; die "couldn't pack $branch"; }
   chmod 644 "$bundle" # read inside by node, not by its owner here
   (umask 077; mkdir -p "$boxes/$id")
   echo "$kind" > "$boxes/$id/agent"; echo "$repo" > "$boxes/$id/repo"
   echo "$branch" > "$boxes/$id/branch"; echo "$base" > "$boxes/$id/base"
-  if ! vm_create "$vm" "$image" "$memory" "$address" "$variable" "$login" "$headers" "$bundle" /in.bundle; then
+  echo "$logins" > "$boxes/$id/logins" # their names, for login_hint
+  if ! vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$bundle" /in.bundle "$proxy_root"; then
     rm -f "$bundle"; vm_delete "$vm" 2>/dev/null || true; rm -rf "${boxes:?}/$id"
-    die "the VM didn't start$(login_hint "$kind")"
+    die "the VM didn't start$(login_hint "$logins")"
   fi
   rm -f "$bundle"
   # An ordinary clone. Its origin is a path that isn't there, whose name says why.
@@ -158,7 +191,9 @@ new() { # claude|pi [--memory SIZE] words...
     git config user.name "$3"; git config user.email "$4"; git checkout -q -b "$2"' \
     sh "$branch" "box/$id" "$(git config user.name || echo box)" "$(git config user.email || echo box@localhost)" ||
     { vm_stop "$vm" || true; vm_delete "$vm" || true; rm -rf "${boxes:?}/$id"; die "the clone in the VM failed"; }
-  "$MSB" exec --no-tty --no-stdin "$vm" -- rm -f /in.bundle || true
+  vm_drop_file "$vm" /in.bundle || true
+  tell_agent "$kind" ||
+    { vm_stop "$vm" || true; vm_delete "$vm" || true; rm -rf "${boxes:?}/$id"; die "this Mac's settings couldn't be put in the VM"; }
   agent "$@"
 }
 
@@ -194,9 +229,8 @@ pull() {
 
 # Deletes only after every save has been read back.
 remove() {
-  local dir="$boxes/$id" kind left talk where check rc=0
-  vm_attached "$vm" || rc=$?
-  case $rc in 0) die "an agent is still at work in $id: end it first" ;; 1) ;; *) die "couldn't tell whether an agent is in $id, so it is kept" ;; esac
+  local dir="$boxes/$id" kind left talk where check
+  nobody_in
   kind="$(known agent)"; wake
   keep() { sleep_again; die "$1. $id is kept"; }
   # shellcheck disable=SC2016
@@ -215,7 +249,8 @@ remove() {
   case "$talk" in
     yes)
       vm_run "$vm" tar -czf - -C "$where" . > "$dir/conversation.tgz.new" || keep "couldn't save its conversation"
-      tar -tzf "$dir/conversation.tgz.new" >/dev/null 2>&1 || keep "the saved conversation doesn't read back"
+      # tar finds nothing wrong with an empty file, so it has to list something too.
+      check="$(tar -tzf "$dir/conversation.tgz.new" 2>/dev/null)" && [ -n "$check" ] || keep "the saved conversation doesn't read back"
       ;;
     no) say "it has no conversation to save" ;;
     *) keep "couldn't look for its conversation" ;;
@@ -235,15 +270,16 @@ main() {
   local cmd="${1:-}"; [ $# -eq 0 ] || shift
   case "$cmd" in
     claude | pi) new "$cmd" "$@" ;;
-    --resume) vm_ready; find_box "${1:-}"; shift; one_message "$@"; wake; agent "$@" ;;
+    --resume) vm_ready; find_box "${1:-}"; shift; one_message "$@"; nobody_in; wake; agent "$@" ;;
     ls) list ;;
     pull) vm_ready; find_box "${1:-}"; pull ;;
     rm) vm_ready; find_box "${1:-}"; remove ;;
     image)
+      settings_for claude # for proxy_root
       vm_ready
       if vm_image_exists "$image"; then say "the image is up to date"; exit; fi
       one_at_a_time
-      say "making the image, a minute or so"; vm_image_build "$image" "$lib/box-image.sh" || die "the image wasn't made"
+      say "making the image, a minute or so"; vm_image_build "$image" "$lib/box-image.sh" "$proxy_root" || die "the image wasn't made"
       vm_images_drop box-image- "$image"
       ;;
     *) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; [ -n "$cmd" ] && exit 2 || exit 0 ;;
