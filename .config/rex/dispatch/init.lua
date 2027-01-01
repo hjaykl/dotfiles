@@ -222,8 +222,8 @@ action("dispatch_events", "Dispatch: Events",
 -- ---- messages --------------------------------------------------------------
 
 action("dispatch_send", "Dispatch: Send a Message",
-  "Queue a message for a run and return at once. The listening script delivers it.",
-  { run = "string?", text = "string?", text_file = "string?", from = "boolean?", resume = "boolean?" },
+  "Queue a message for a run and return at once. The listening script delivers it. A key sends once to a run.",
+  { run = "string?", text = "string?", text_file = "string?", from = "boolean?", resume = "boolean?", key = "string?" },
   function(ctx, args)
     local snap, code, message = ops.snapshot(args.run)
     if not snap then return problem(code, message) end
@@ -231,9 +231,13 @@ action("dispatch_send", "Dispatch: Send a Message",
     if wrong then return wrong end
     if not text then return problem("bad_args", "text or text_file is needed") end
     local msg
-    msg, code, message = ops.send(args.run, text, { from = args.from and ctx.block_id or nil, resume = args.resume })
+    msg, code, message = ops.send(args.run, text, { from = args.from and ctx.block_id or nil, resume = args.resume, key = args.key })
     if not msg then return problem(code, message) end
     snap = store.snapshot(args.run)
+    if code == true then -- its key had sent it: how that one stands, and nothing new
+      return { msg = msg, existing = true, note = "already sent", status = ops.message_of(snap, msg).status,
+        alive = snap.alive, state = snap.state }
+    end
     local ahead = 0
     for _, m in ipairs(snap.messages) do
       if m.msg == msg then break end

@@ -571,9 +571,28 @@ local function message_of(snap, msg)
 end
 M.message_of = message_of
 
--- Queue a message. opts = { from = <caller's block>, resume, nudge, carry_on }.
+local KEY_MAX = 400 -- a journal line holds 4095, and a control character takes six
+
+-- The message a key has sent to this run already; nil when there is none, or it was taken back
+-- before it was typed. Read from the journal and not the snapshot: after a config reload the
+-- listening script still has the code it started with, whose state.json may know no keys.
+local function keyed(run, snap, key)
+  for _, l in ipairs((store.lines(run))) do
+    if l.type == "msg_queued" and l.key == key then
+      local m = message_of(snap, l.msg)
+      if m and m.status ~= "cancelled" then return l.msg end
+    end
+  end
+  return nil
+end
+
+-- Queue a message. opts = { from = <caller's block>, resume, nudge, carry_on, key }.
+-- Returns its id, and true when the key had sent it already: nothing is queued then,
+-- whatever the text. One that failed counts as sent, as it may have arrived unheard.
 function M.send(run, text, opts)
   opts = opts or {}
+  local key = opts.key ~= nil and opts.key ~= "" and tostring(opts.key) or nil
+  if key and #key > KEY_MAX then return bad("key is at most " .. KEY_MAX .. " bytes") end
   local snap, code, why = M.snapshot(run)
   if not snap then return nil, code, why end
   text = clean(text or "")
@@ -585,11 +604,22 @@ function M.send(run, text, opts)
   -- is handed its messages keeps them, as every first message (an argument) does.
   local adapter = M.adapter(snap.harness)
   if not (adapter and adapter.deliver) then text = text:gsub("\t", "    ") end
+  local hash = store.hash(text)
+  -- Two with one key at the same moment must not both find it unused.
+  if key then
+    if not store.lock(20) then return nil, "rex_failed", "others have held the lock for 20 s; try again" end
+    local sent = keyed(run, store.snapshot(run), key)
+    if sent then
+      store.unlock()
+      return sent, true
+    end
+  end
   local msg = store.new_msg_id(run)
   store.write(store.path(run, "queue/" .. msg .. ".md"), text)
-  append(run, { type = "msg_queued", msg = msg, hash = store.hash(text), bytes = #text,
+  append(run, { type = "msg_queued", msg = msg, hash = hash, bytes = #text,
     resume = opts.resume or nil, nudge = opts.nudge or nil,
-    carry_on = opts.carry_on or nil, from = line and opts.from or nil })
+    carry_on = opts.carry_on or nil, from = line and opts.from or nil, key = key })
+  if key then store.unlock() end
   return msg
 end
 

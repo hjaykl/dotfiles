@@ -479,6 +479,70 @@ if wanted("run") then -- messages, reporting, ending, adopting
   check("start: from", fs and fs.from, ops.from_line(lead.block))
   rexapi.close(lead.block)
 
+  -- ---- a message with a key -----------------------------------------------------------------
+  section("a message with a key")
+
+  local kr = keep(start{ label = "keyed" })
+  until_state(kr.run, "idle")
+  local function queued(run)
+    local out = 0
+    for _, l in ipairs(store.lines(run)) do if l.type == "msg_queued" then out = out + 1 end end
+    return out
+  end
+  local function keyed(key, text, run) return act("dispatch_send", { run = run or kr.run, text = text or "approved", key = key }) end
+  local function same(name, r, msg, status)
+    check("key: " .. name, { r.msg, r.existing, r.note, r.status }, { msg, true, "already sent", status })
+  end
+  local k1 = keyed("note:1")
+  check("key: the first is sent", { k1.existing == nil, k1.note == nil, k1.position, queued(kr.run) }, { true, true, 1, 1 })
+  same("again while it waits", keyed("note:1"), k1.msg, "queued")
+  check("key: typed", ops.deliver(kr.run, k1.msg), "typed")
+  wait_for("the keyed message", function() return ops.message_of(store.snapshot(kr.run), k1.msg).status == "delivered" end)
+  same("again once delivered", keyed("note:1"), k1.msg, "delivered")
+  same("again with another text", keyed("note:1", "something else"), k1.msg, "delivered")
+
+  local reload = rex.exec({ os.getenv("REX_BIN") or "rex", "-S", os.getenv("REX_SERVER"), "--autostart=false", "config", "reload" }, { timeout = 20 })
+  check("key: the config reloads", reload and reload.ok, true)
+  same("after a reload", keyed("note:1"), k1.msg, "delivered")
+
+  -- From disk: with the state.json the listening script saves, which has no keys, and with none.
+  store.save(kr.run, store.snapshot(kr.run))
+  check("key: the saved snapshot has the whole journal", store.read_json(store.path(kr.run, "state.json")).lines, #store.lines(kr.run))
+  same("with the record saved and read again", keyed("note:1"), k1.msg, "delivered")
+  os.remove(store.path(kr.run, "state.json"))
+  same("with only the journal to read", keyed("note:1"), k1.msg, "delivered")
+  check("key: one message in all that", { queued(kr.run), store.exists(store.path(kr.run, "received/3")) }, { 1, false })
+
+  local k2 = keyed("note:2")
+  check("key: another key goes, with the same text", { k2.existing == nil, k2.msg ~= k1.msg, queued(kr.run) }, { true, true, 2 })
+  act("dispatch_cancel", { run = kr.run, msg = k2.msg })
+  local k3 = keyed("note:2")
+  check("key: one taken back can be sent again", { k3.existing == nil, k3.msg ~= k2.msg }, { true, true })
+  same("and that one only once", keyed("note:2"), k3.msg, "queued")
+  store.append(kr.run, { src = "daemon", type = "msg_typed", msg = k3.msg, how = "typed" })
+  store.append(kr.run, { src = "daemon", type = "msg_failed", msg = k3.msg, why = "unconfirmed" })
+  same("one that may have arrived is not sent again", keyed("note:2"), k3.msg, "failed")
+
+  local n1, n2, n3 = keyed(nil), keyed(nil), keyed("")
+  check("key: none, or an empty one, sends each time",
+    { n1.msg ~= n2.msg, n2.msg ~= n3.msg, n1.existing == nil, n2.existing == nil, n3.existing == nil, queued(kr.run) },
+    { true, true, true, true, true, 6 })
+  check("key: another run has its own", keyed("note:1", nil, d.run).existing, nil)
+  refused("key: too long", "dispatch_send", { run = kr.run, text = "x", key = string.rep("k", 401) }, "bad_args")
+  check("key: the longest, of what takes most room", keyed(string.rep("\1", 400)).existing, nil)
+
+  local before = queued(kr.run)
+  local many, fresh, ids = sh_many(8, { os.getenv("REX_BIN") or "rex", "-S", os.getenv("REX_SERVER"), "--autostart=false", "do",
+    "dispatch_send", "--json", "run=" .. kr.run, "text=at once", "key=together" }), 0, {}
+  for l in many:gmatch("[^\n]+") do
+    local v = rex.json.decode(l) or {}
+    if v.msg and not v.existing then fresh = fresh + 1 end
+    ids[v.msg or "none"] = true
+  end
+  local first = next(ids)
+  check("key: eight at once: one message", { fresh, first ~= "none", next(ids, first) == nil, queued(kr.run) - before }, { 1, true, true, 1 })
+  check("key: and the lock is given back", store.exists(store.root() .. "/start.lock"), false)
+
   -- ---- reporting -----------------------------------------------------------------------------
   section("reporting")
 
