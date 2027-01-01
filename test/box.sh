@@ -778,6 +778,9 @@ is "  not shown, nor in an argument" "$(grep -c key-4 <<< "$out") $(grep -c key-
 rm -f "$FAKE/store-status"; run login; has "  and listed" "$(tr -s ' ' <<< "$out")" "fx stored box/some-key"
 settings <<< '{"harnesses":["fx"],"fx":{"address":"http://127.0.0.1:18741/v1","model":"m"}}'
 run login; is "none is listed where its model wants none" "$rc $out" "0 "
+settings <<< '{"harnesses":["fx"],"fx":{"address":"http://127.0.0.1:18741/v1","model":"m"},"registry":{"address":"https://npm.example.com/team","login":"box/npm"}}'
+echo npm-key > "$FAKE/store/box_npm"; run login; is "  nor is npm's taken for it" "$(tr -s ' ' <<< "$out")" "npm stored box/npm"
+give_fx "key-5\n"; is "  or written over" "$rc $(stored box_npm) $(grep -c 'fx has no login' <<< "$out")" "1 npm-key 1"
 rm "$HOME/.config/box/settings.json"
 ;;
 esac

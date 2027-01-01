@@ -688,7 +688,8 @@ logins_here() {
   local kind reach logins url model registry registry_login more proxy_root harnesses fx_settings model_port
   settings_for run
   for kind in $harnesses; do
-    settings_for "$kind"; [ -z "$logins" ] || printf '%s\n' "$logins" | awk -v kind=$kind 'NR == 1 { print kind, $2, $1 }'
+    # Its own, and not npm's, which is the only one where its model wants none.
+    settings_for "$kind"; printf '%s\n' "$logins" | awk -v kind=$kind 'NF && $1 != "BOX_NPM_LOGIN" { print kind, $2, $1 }'
   done
   [ -z "$registry_login" ] || echo "npm $registry_login BOX_NPM_LOGIN"
 }
