@@ -90,6 +90,22 @@ vm_listen() { # vm path port
   "$MSB" exec -q -d "$1" -- socat -t 600 "UNIX-LISTEN:$2,fork,unlink-early,mode=666,backlog=128" "VSOCK-CONNECT:2:$3" >/dev/null &&
     vm_run "$1" sh -c "for i in \$(seq 50); do [ ! -S $2 ] || exit 0; sleep 0.1; done; exit 1"
 }
+# Puts the one port of this Mac that vm_create was told of on the VM's own loopback, by the same
+# number: fx takes plain http to nothing else. After each start, and as root, as vm_socket. Not
+# socat: msb puts a login in only where the request names this Mac as its host, and a program
+# that asks its loopback names that. An answer that the asker no longer wants is cut at once.
+vm_port() { # vm port
+  # shellcheck disable=SC2016
+  "$MSB" exec -q -d "$1" -- node -e 'const http = require("http"), { pipeline } = require("stream"), [, port, mac] = process.argv
+    http.createServer((q, a) => {
+      const up = http.request({ host: mac, port, path: q.url, method: q.method, headers: { ...q.headers, host: `${mac}:${port}` }, agent: false },
+        (r) => { a.writeHead(r.statusCode, r.headers).flushHeaders(); pipeline(r, a, () => {}) })
+      up.on("error", () => (a.headersSent ? a.destroy() : a.writeHead(502).end(`box: nothing answers at port ${port} of the Mac`)))
+      a.on("close", () => up.destroy())
+      q.pipe(up)
+    }).listen(port, "127.0.0.1")' "$2" "$VM_MAC" >/dev/null &&
+    vm_run "$1" bash -c 'for i in $(seq 50); do ! (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null || exit 0; sleep 0.1; done; exit 1' bash "$2"
+}
 # Puts files of the Mac in a folder of the VM, as root's, for all to read and run.
 vm_put() { # vm folder files...
   local vm="$1" dir="$2" f; shift 2

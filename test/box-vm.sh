@@ -3,13 +3,14 @@
 # seconds. Needs both images (`box image --browsers`) and the network, and stores a made-up login in the
 # keychain for its time, box/test-npm. Boxes of yours are left alone: its state, settings
 # and socket are in a temporary folder. The one agent it starts has the made-up login and an
-# echo server for its model, so no model is paid for.
+# echo server for its model, so no model is paid for. fx has a stand-in for its model, on this Mac's
+# loopback, and is left out where there is no image with it ("harnesses" in lib/box-settings.sh).
 #
 # test/box-vm.sh [GROUP]: the groups run at once, but one by one on a Mac with 16 GB. box runs in the
 # bash this runs in, as in test/box.sh. With MSB_HOME set, all is in that microsandbox's folder.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)" msb="${MSB_HOME:-$HOME/.microsandbox}/bin/msb"
-groups="command browsers login socket cores interrupted making killed"
+groups="command browsers login socket cores fx fx-cut interrupted making killed"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; pids=""; failed=0
   trap 'rm -rf "$logs"; "$msb" secret remove box/test-npm >/dev/null 2>&1' EXIT
@@ -174,6 +175,112 @@ is "without --socket there is none" "$rc $out" "0 "
 cores) # --- As many as it is told, and four without
 run -- nproc; is "four cores" "$rc $out" "0 4"
 run --cores 2 -- nproc; is "--cores 2" "$rc $out" "0 2"
+;;
+fx | fx-cut) # --- fx in a terminal, with its model at one port of this Mac
+cat > "$tmp/model.js" <<'JS'
+// A stand-in for a model (OpenAI's chat completions). It wants the key, has fx run what the last message has between
+// << and >>, and then says "done". In LOG a line a request: whether it had the key, what was asked, of whom, and how
+// many things he had said by then. In LOG.ran what the command gave, as fx tells its model.
+const [, , key, log] = process.argv, fs = require("fs"), text = (c) => (typeof c === "string" ? c : (c || []).map((p) => p.text || "").join(""))
+const note = (line) => fs.appendFileSync(log, line + "\n")
+const server = require("http").createServer((q, a) => {
+  let body = ""
+  if (q.url === "/slow") { note("slow asked"); a.write("first\n"); return a.on("close", () => note("slow cut")) }
+  q.on("data", (d) => (body += d)).on("end", () => {
+    const known = q.headers.authorization === `Bearer ${key}`
+    if (!known) { note(`no key ${q.url}`); return a.writeHead(401).end("wrong key") }
+    const ask = JSON.parse(body), last = ask.messages.at(-1), command = text(last.content).match(/<<([^]*)>>/)?.[1]
+    note(`key ${q.url} ${q.headers.host.replace(/\d+$/, "PORT")} ${ask.messages.filter((m) => m.role === "user" && text(m.content).includes("<<")).length}`)
+    if (last.role === "tool") fs.writeFileSync(`${log}.ran`, text(last.content))
+    const delta = ask.tools?.length && last.role === "user" && command
+      ? { tool_calls: [{ index: 0, id: `call_${Date.now()}`, type: "function", function: { name: "shell", arguments: JSON.stringify({ action: "run", command }) } }] }
+      : { content: "done" }
+    a.writeHead(200, { "content-type": "text/event-stream" })
+    const say = (choice, more) => a.write(`data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", model: ask.model, choices: choice, ...more })}\n\n`)
+    say([{ index: 0, delta: { role: "assistant", ...delta }, finish_reason: null }])
+    say([{ index: 0, delta: {}, finish_reason: delta.tool_calls ? "tool_calls" : "stop" }])
+    say([], { usage: { prompt_tokens: 9, completion_tokens: 9, total_tokens: 18 } }); a.end("data: [DONE]\n\n")
+  })
+}).listen(0, "127.0.0.1", () => console.log(server.address().port))
+JS
+cat > "$tmp/type.py" <<'PY'
+# type.py FILE WORDS...: runs WORDS in a terminal until FILE is there, gives it a moment to end its turn, and ends it by
+# its own word. What the terminal showed goes to stdout; the code is the program's.
+import os, pty, select, sys, time, struct, fcntl, termios
+file, words = sys.argv[1], sys.argv[2:]
+pid, fd = pty.fork()
+if pid == 0: os.execv(words[0], words)
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+start, there, quit = time.time(), None, 0
+while time.time() - start < 45:
+    if select.select([fd], [], [], 0.1)[0]:
+        try: got = os.read(fd, 65536)
+        except OSError: break
+        if not got: break
+        os.write(1, got)
+    if there is None and os.path.exists(file): there = time.time()
+    if there and quit == 0 and time.time() - there > 1.5: os.write(fd, b"/quit"); quit = 1
+    if quit == 1 and time.time() - there > 2: os.write(fd, b"\r"); quit = 2
+else: os.kill(pid, 15)
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+PY
+key="$(cat "$BOX_TEST_LOGIN")"
+node "$tmp/model.js" "$key" "$tmp/asked" > "$tmp/port" & servers="$servers $!"
+node "$tmp/model.js" "$key" "$tmp/other-asked" > "$tmp/other-port" & servers="$servers $!"
+for i in $(seq 50); do [ -s "$tmp/port" ] && [ -s "$tmp/other-port" ] && break; sleep 0.1; done; port="$(cat "$tmp/port")" other="$(cat "$tmp/other-port")"
+echo "{\"harnesses\":[\"fx\"],\"fx\":{\"address\":\"http://127.0.0.1:$port/v1\",\"model\":\"stand-in\",\"login\":\"box/test-npm\",\"connection\":{\"model_defaults\":{\"context_window\":200000}}}}" > "$tmp/config/box/settings.json"
+turn() { # box's words, and last what fx is to run: $rc, $ran, and the terminal in $tmp/shown
+  local command="${!#}"; rm -f "$tmp/asked.ran"
+  python3 "$tmp/type.py" "$tmp/asked.ran" "$box" "${@:1:$#-1}" "Run <<$command>>" > "$tmp/shown" 2>&1; rc=$?
+  ran="$(jq -r .output_delta "$tmp/asked.ran" 2>&1)"
+}
+state() { "$box" ls --json | jq -r --arg id "$id" '.[] | select(.id == $id).state'; }
+id="$(uuidgen | tr 'A-Z' 'a-z')"
+if [ -z "$("$msb" snap ls --format json | jq -r '.[].name | select(startswith("box-fx-"))')" ]; then echo "skip $group: no image with fx"; exit 0; fi
+if [ $group = fx ]; then
+cat > "$tmp/look.sh" <<'IN'
+echo "holds $BOX_MODEL_KEY"; whoami
+grep -rhaoE 'made-up-npm-login-[0-9]+' /proc/[0-9]*/environ /home /tmp /work /etc /run /root 2>/dev/null
+for u in https://example.com/ https://api.anthropic.com/ https://releases.fx.sh/ http://127.0.0.1:OTHER/ http://host.microsandbox.internal:OTHER/ http://1.1.1.1/; do
+  a="$(curl -sS -m 5 "$u" 2>/dev/null)" || continue
+  case "$a" in *'"network_policy_denied"'*) ;; *) echo "$u is reached" ;; esac # msb's own answer, in the place of a bare address
+done
+command -v lsof; fx --version | grep -oE '[0-9.]+' | head -1; jq -c '[.auto_upgrade, .permission_mode]' ~/.fx/settings.json
+curl -sN -m 1 http://127.0.0.1:PORT/slow
+echo done > made.txt; git add made.txt; git commit -qm made; node --version | cut -d. -f1
+IN
+turn fx --id "$id" --memory 2G "$(sed "s/OTHER/$other/g; s/PORT/$port/" "$tmp/look.sh")"
+is "a turn in a terminal: nobody is asked, a placeholder is all it holds, and nothing else is reached" "$rc $ran" "0 holds \$MSB_BOX_MODEL_KEY
+node
+/usr/bin/lsof
+$(sed -nE 's/^fx=([0-9.]+) .*/\1/p' "$root/.bin/lib/box-fx.sh")
+[false,\"full-access\"]
+first
+v24"
+is "its model was reached through the one port, with the real key" "$(grep ^key "$tmp/asked" | sort -u)" "key /v1/chat/completions host.microsandbox.internal:PORT 1"
+is "  and an answer that the asker no longer wanted was cut" "$(grep slow "$tmp/asked" | xargs)" "slow asked slow cut"
+is "  the placeholder sent straight is refused" "$(curl -s -m 5 -H 'Authorization: Bearer $MSB_BOX_MODEL_KEY' -d '{}' "http://127.0.0.1:$port/v1/chat/completions")" "wrong key"
+is "  and the other port heard nothing" "$(cat "$tmp/other-asked" 2>/dev/null)" ""
+is "the terminal is told what fx does" "$(grep -aqF '7501;state=' "$tmp/shown" && echo told)" told
+is "its VM is stopped after" "$(state)" stopped
+: > "$tmp/asked"; turn --resume "$id" "git log -1 --format=%s"
+is "box --resume: the same conversation, and its model again" "$rc $ran $(grep ^key "$tmp/asked" | sort -u)" "0 made key /v1/chat/completions host.microsandbox.internal:PORT 2"
+"$box" pull "$id" 2>"$tmp/pulled" || cat "$tmp/pulled"; is "its commit comes out" "$(git log -1 --format=%s "box/$id")" made
+is "  and its conversation" "$("$box" conversation "$id" 2>/dev/null | grep -q 'Run <<git log' && echo there)" there
+"$box" rm "$id" 2>/dev/null; is "it can be deleted" "$? $(state)" "0 "
+else # ended from outside while its VM starts: never left running with nobody in it
+turn fx --id "$id" "echo hi"; is "a box that is there, and stopped" "$rc $ran $(state)" "0 hi stopped"
+for at in 0.1 0.2 0.3 0.4 0.5 0.6 0.8; do for sig in TERM HUP; do
+  "$box" --resume "$id" >/dev/null 2>&1 </dev/null & p=$!; sleep "$at"; kill -$sig $p 2>/dev/null
+  for i in $(seq 30); do kill -0 $p 2>/dev/null || break; sleep 0.1; done
+  # Where its agent had started, box waits for that, and the VM goes on by design, as after a closed tab.
+  in=""; ! pkill -f " exec -t .* box-$id -- " || in=" with its agent"
+  wait $p; rc=$?; echo "$at $sig $rc $(state)$in"; "$msb" stop -q "box-$id" >/dev/null 2>&1
+done; done > "$tmp/cut"; cat "$tmp/cut"
+is "ended while its VM starts: that is stopped" "$(grep -vE ' stopped$| with its agent$' "$tmp/cut")" ""
+is "  which was seen" "$(grep -qE ' (143|129) stopped$' "$tmp/cut" && echo seen)" seen
+"$msb" rm -q -f "box-$id" >/dev/null
+fi
 ;;
 interrupted) # --- Interrupted, at any moment
 staged() { "$msb" ls --format json | jq -r '.[].name | select(startswith("archive-stage-"))' | sort; } # what a cut-short msb leaves

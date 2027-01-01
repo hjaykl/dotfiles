@@ -4,6 +4,7 @@
 #
 #   box claude [box's options] ["message"] [the agent's own options, such as --model opus]
 #   box pi     [box's options] ["message"] [the agent's own options]
+#   box fx     [box's options] ["message"] [the agent's own options]   where this Mac's settings ask for fx
 #   box run    [box's options] -- COMMAND...   one command, on a commit, in a VM that is then deleted
 #   box --resume ID ["message"]           back into a box, after its tab closed or Rex restarted
 #   box ls [--json]                       the boxes there are
@@ -12,9 +13,10 @@
 #   box rm ID                             delete it, once its commits and conversation are saved
 #   box setup                             get this Mac ready: microsandbox, where it is missing or
 #                                         another version, and the image. Safe to run again
-#   box login [claude]                    which logins are stored; with claude, store Claude's
+#   box login [claude|fx]                 which logins are stored; with a name, store that one's
 #   box image [--browsers]                make the image boxes start from (once, and when it changed);
-#                                         with --browsers, the one for such boxes too
+#                                         with --browsers, the one for such boxes too; and fx's, where the
+#                                         settings ask for it
 #
 # box's options come before all else:
 #   --memory 8G       4G without it
@@ -26,7 +28,7 @@
 #   --mac-browser     a browser on this Mac's graphics card, which reaches this box and nothing
 #                     else: in the box, `mac-browser npm run browser` (box-browser/README.md)
 #   --role reviewer   (claude, pi) what the gateway lets it use; implementer without it
-#   --id UUID         (claude, pi) the new box's id, where the caller has to know it
+#   --id UUID         (claude, pi, fx) the new box's id, where the caller has to know it
 #   --commit REV      (run) in place of HEAD
 #
 # ID can be the start of one. Only commits go in and come out, as git bundles; inside
@@ -34,6 +36,8 @@
 # reaches its model and npm only, and its login stays in the keychain (lib/box-msb.sh).
 # Its one way to tools is the mcp-gateway this Mac uses, where that is set up: web search and page
 # reading, by its role (implementer unless --role says so).
+# fx has no such tools. Its model can be one on your own network, at the one port of this Mac that
+# the settings name: that port is 127.0.0.1:PORT in the box, and no other port is reached.
 # Another model, login or registry for this Mac, and more sites: ~/.config/box/settings.json
 # (lib/box-settings.sh has the format).
 # Closing its tab ends the agent and not the box: what the agent started goes on running
@@ -76,6 +80,9 @@ case "$boxes $msb_home" in /*" /"*) ;; *) die "BOX_HOME and MSB_HOME have to be 
 BOX_BASE_IMAGE=node:24-trixie-slim
 image="box-image-$({ echo "$BOX_BASE_IMAGE"; cat "$lib/box-image.sh"; } | shasum -a 256 | cut -c1-12)"
 browsers_image="box-browsers-$({ echo "$image"; cat "$lib/box-browsers.sh"; } | shasum -a 256 | cut -c1-12)"
+# fx's, each on top of one of those, whose names and contents are the same with fx or without.
+fx_image="box-fx-$({ echo "$image"; cat "$lib/box-fx.sh"; } | shasum -a 256 | cut -c1-12)"
+fx_browsers_image="box-fxbrowsers-$({ echo "$browsers_image"; cat "$lib/box-fx.sh"; } | shasum -a 256 | cut -c1-12)"
 playwright="$(sed -n 's/^playwright=//p' "$lib/box-browsers.sh")"
 
 # What is known of a box is a file each in its folder: agent, repo, branch, base.
@@ -137,8 +144,17 @@ unmake() { # one whose box was killed while it made it
   rm -rf "${boxes:?}/$id"
 }
 
-# Leaves the VM running, or says why not. started=1 when it was this that started it.
+# Leaves the VM running, or says why not. started=1 when it was this that started it: until
+# sleep_again, or until its agent is in there, whatever ends box stops the VM too.
 started=0
+woken() {
+  local rc=$? is; trap '' HUP INT TERM
+  if [ "$started" = 1 ]; then
+    is="$(vm_state "$vm")" || is=unknown
+    case "$is" in stopped | none) ;; *) vm_stop "$vm" || say "$id is still running" ;; esac
+  fi
+  exit "${code:-$rc}"
+}
 wake() {
   local state; state="$(vm_state "$vm")" || die "msb can't say what $id is doing"
   case "$state" in
@@ -146,9 +162,10 @@ wake() {
     none) die "$id is deleted; what was saved is in $boxes/$id" ;;
   esac
   one_at_a_time
+  code=""; trap woken EXIT; signals_now; started=1
   vm_start "$vm" || die "$id didn't start$([ ! -f "$boxes/$id/logins" ] || login_hint "$(known logins)")"
-  started=1
   [ ! -f "$boxes/$id/socket" ] || vm_socket "$vm" || { sleep_again; die "$id's socket couldn't be put in it"; }
+  [ ! -f "$boxes/$id/port" ] || vm_port "$vm" "$(known port)" || { sleep_again; die "$id's port of this Mac couldn't be put in it"; }
   [ ! -f "$boxes/$id/browser" ] || vm_browser "$vm" || { sleep_again; die "$id's browser couldn't be put in it"; }
 }
 sleep_again() { [ "$started" = 0 ] || vm_stop "$vm" || say "$id is still running"; started=0; }
@@ -184,8 +201,10 @@ one_message() {
 
 login_hint() { # logins, as settings_for gives them
   printf '. If a login is missing, store it (it asks, and shows nothing):'
-  printf '%s\n' "$1" | while read -r _ login _; do printf '\n  '
-    if [ "$login" = box/claude ] && [ ! -e "$box_settings" ]; then printf 'box login claude'; else vm_login_how "$login"; fi; done
+  printf '%s\n' "$1" | while read -r variable login _; do printf '\n  '
+    if [ "$login" = box/claude ] && [ ! -e "$box_settings" ]; then printf 'box login claude'
+    elif [ "$variable" = BOX_MODEL_KEY ]; then printf 'box login fx'
+    else vm_login_how "$login"; fi; done
 }
 
 # Two agents in one conversation would write over each other, and the first to end
@@ -251,14 +270,20 @@ agent() { # words for the agent...
   # msb's log is noisy and keeps its last 40 MB: read it each minute, not only at the end.
   (while sleep 60 && kill -0 $$; do keep_blocked; done) </dev/null >/dev/null 2>&1 9>&- &
   watcher=$!
-  trap 'kill $watcher $gate_pid 2>/dev/null; exit 129' HUP TERM
+  trap 'code=129; kill $watcher $gate_pid 2>/dev/null; exit 129' HUP TERM
   if [ "$kind" = claude ]; then
     # Claude refuses --session-id for a conversation there is, and --resume for none.
     if vm_run "$vm" sh -c 'ls /home/node/.claude/projects/*/"$1".jsonl' sh "$id" >/dev/null 2>&1; then flag=--resume; fi
-    until_attached
+    until_attached; started=0; trap - INT
     vm_terminal "$vm" /work/repo claude --dangerously-skip-permissions $flag "$id" "$@" || rc=$?
+  elif [ "$kind" = fx ]; then
+    # fx names its conversations itself. Not --continue, which knows only those of its own screen.
+    flag=""; ! vm_run "$vm" sh -c 'ls "$1"/v2/*/log.jsonl' sh "$(talks)" >/dev/null 2>&1 || flag="--resume last"
+    until_attached; started=0; trap - INT
+    # shellcheck disable=SC2086
+    vm_terminal "$vm" /work/repo env SHELL=/bin/bash FX_AUTO_UPGRADE=0 fx --permission-mode full-access $flag "$@" || rc=$?
   else
-    until_attached
+    until_attached; started=0; trap - INT
     vm_terminal "$vm" /work/repo pi --approve --session-id "$id" "$@" || rc=$?
   fi
   kill $watcher $attaching 2>/dev/null || true
@@ -271,15 +296,19 @@ agent() { # words for the agent...
   return $rc
 }
 
+# Where an agent reads what it is told of its box, in its home.
+note_of() { case "$1" in claude) echo .claude/CLAUDE.md ;; pi) echo .pi/agent/AGENTS.md ;; fx) echo .fx/AGENTS.md ;; esac; }
+
 # Writes this Mac's settings (settings_for's) where the agent and npm look for them.
-tell_agent() { # claude|pi|run
+tell_agent() { # claude|pi|fx|run
   [ "$1" != run ] || more="" # that is a note to the agent
   [ -n "$url$registry$more" ] || return 0
   # shellcheck disable=SC2016
-  vm_run "$vm" sh -euc 'kind="$1" url="$2" model="$3" registry="$4" login="$5" more="$6"
+  vm_run "$vm" sh -euc 'kind="$1" url="$2" model="$3" registry="$4" login="$5" more="$6" note="$HOME/$7" fx="$8"
     edit() { f="$1"; shift; mkdir -p "${f%/*}"; [ -s "$f" ] || echo "{}" > "$f"; jq "$@" "$f" > "$f.new"; mv "$f.new" "$f"; }
-    note="$HOME/.claude/CLAUDE.md"; [ "$kind" = claude ] || note="$HOME/.pi/agent/AGENTS.md"; mkdir -p "${note%/*}"
-    if [ -n "$url" ] && [ "$kind" = claude ]; then
+    [ -z "$7" ] || mkdir -p "${note%/*}"
+    if [ -n "$fx" ]; then edit "$HOME/.fx/settings.json" --argjson fx "$fx" ". + \$fx"
+    elif [ -n "$url" ] && [ "$kind" = claude ]; then
       edit "$HOME/.claude/settings.json" --arg url "$url" --arg model "$model" \
         ".env.ANTHROPIC_BASE_URL = \$url | if \$model == \"\" then . else .model = \$model end"
       # Claude asks about a key it finds in the environment, unless its end is listed here.
@@ -296,7 +325,7 @@ tell_agent() { # claude|pi|run
       [ -z "$login" ] || echo "//$registry:_authToken=\${BOX_NPM_LOGIN}" >> "$HOME/.npmrc"
     fi
     [ -z "$more" ] || printf "\nThis box also reaches, over https:\n%s\n" "$more" >> "$note"' \
-    sh "$1" "$url" "$model" "$registry" "$registry_login" "$(printf %s "$more" | awk '{ print "- " $1 }')"
+    sh "$1" "$url" "$model" "$registry" "$registry_login" "$(printf %s "$more" | awk '{ print "- " $1 }')" "$(note_of "$1")" "$fx_settings"
 }
 
 # Its tools: the gateway, with the placeholder of its role's key. X-Agent is for the log.
@@ -331,15 +360,15 @@ tell_browsers() {
 }
 
 # And of its browser on the Mac.
-tell_mac_browser() { # claude|pi
+tell_mac_browser() { # claude|pi|fx
   # shellcheck disable=SC2016
-  vm_run "$vm" sh -euc 'note="$HOME/.claude/CLAUDE.md"; [ "$1" = claude ] || note="$HOME/.pi/agent/AGENTS.md"; mkdir -p "${note%/*}"
-    printf "\nPages that need a real graphics card (WebGL, WebGPU, frame times): \`mac-browser COMMAND\`, such as\n\`mac-browser npm run browser\`. Playwright in that command gets a Chromium on the Mac, which reaches this\nbox only. \`mac-browser --help\` has the rest. Close it when you are done: others wait for the card.\n" >> "$note"' sh "$1"
+  vm_run "$vm" sh -euc 'note="$HOME/$1"; mkdir -p "${note%/*}"
+    printf "\nPages that need a real graphics card (WebGL, WebGPU, frame times): \`mac-browser COMMAND\`, such as\n\`mac-browser npm run browser\`. Playwright in that command gets a Chromium on the Mac, which reaches this\nbox only. \`mac-browser --help\` has the rest. Close it when you are done: others wait for the card.\n" >> "$note"' sh "$(note_of "$1")"
 }
 
 # Reads box's own options, which come first. Sets memory cores socket given_id commit role browsers mac_browser asked
 # (whether it was given a role), and used: how many words they were.
-own_options() { # claude|pi|run words...
+own_options() { # claude|pi|fx|run words...
   local kind="$1" name value n; shift
   memory=4G cores=4 socket="" given_id="" commit="" role=implementer browsers="" mac_browser="" asked="" used=0
   while :; do
@@ -359,7 +388,7 @@ own_options() { # claude|pi|run words...
       *" --socket") socket="$value"; [ -n "$socket" ] || die "--socket takes a path" ;;
       "run --commit") commit="$value"; [ -n "$commit" ] || die "--commit takes a commit" ;;
       "claude --role" | "pi --role") role="$value" asked=1 ;;
-      "claude --id" | "pi --id") given_id="$(printf %s "$value" | tr 'A-Z' 'a-z')"
+      "claude --id" | "pi --id" | "fx --id") given_id="$(printf %s "$value" | tr 'A-Z' 'a-z')"
         [[ $given_id =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || die "--id takes a UUID" ;;
       *) die "$name isn't for box $kind" ;;
     esac
@@ -372,8 +401,8 @@ own_options() { # claude|pi|run words...
   [ -S "$socket" ] || die "--socket: no socket at $socket"
 }
 
-new() { # claude|pi words...
-  local mcp_url mcp_site mcp_host kind="$1" repo branch base dirty reach logins url model registry registry_login more proxy_root is late; shift
+new() { # claude|pi|fx words...
+  local mcp_url mcp_site mcp_host kind="$1" repo branch base dirty reach logins url model registry registry_login more proxy_root harnesses fx_settings model_port is late; shift
   local memory cores socket given_id commit role browsers mac_browser environment="" asked used
   own_options "$kind" "$@"; shift "$used"
   one_message "$@"
@@ -381,9 +410,12 @@ new() { # claude|pi words...
   branch="$(git symbolic-ref --quiet --short HEAD)" || die "no branch is checked out here"
   base="$(git rev-parse --verify --quiet HEAD)" || die "$branch has no commits"
   settings_for "$kind"
+  case " $harnesses " in *" $kind "*) ;; *) die "no $kind in boxes on this Mac: add \"$kind\" to \"harnesses\" in $box_settings$([ "$kind" != fx ] || echo ", then box image")" ;; esac
   [ -z "$browsers" ] || with_browsers "$base"
+  if [ "$kind" = fx ]; then image="$fx_image"; [ -z "$browsers" ] || image="$fx_browsers_image"; fi
   mcp_where
-  if role_in_box "$role"; then reach_gateway "$role"
+  if [ "$kind" = fx ]; then role="" # it takes no plain http to the gateway, and a box has one port of this Mac
+  elif role_in_box "$role"; then reach_gateway "$role"
   elif [ -n "$asked" ]; then die "no role $role for a box on this Mac (mcp-gateway status)"
   else role="" && say "no mcp-gateway on this Mac, so no web search or other tools in the box$gateway_hint"; fi
   vm_ready
@@ -408,25 +440,27 @@ new() { # claude|pi words...
   git bundle create -q "$pack/bundle" "refs/heads/$branch" || die "couldn't pack $branch"
   chmod 644 "$pack/bundle" # read inside by node, not by its owner here
   echo "$repo" > "$folder/repo"; echo "$branch" > "$folder/branch"; echo "$base" > "$folder/base"
-  echo "$logins" > "$folder/logins" # their names, for login_hint
+  [ -z "$logins" ] || echo "$logins" > "$folder/logins" # their names, for login_hint
   [ -z "$socket" ] || echo "$socket" > "$folder/socket"
+  [ -z "$model_port" ] || echo "$model_port" > "$folder/port"
   [ -z "$mac_browser" ] || touch "$folder/browser"
   echo "$kind" > "$folder/agent"
   made=1
   TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" "${mac_browser:+$folder/browser.sock}" "$cores" ||
-    die "the VM didn't start$(login_hint "$logins")"
+    die "the VM didn't start$([ -z "$logins" ] || login_hint "$logins")"
   # An ordinary clone. Its origin is a path that isn't there, whose name says why.
   # shellcheck disable=SC2016
   vm_run "$vm" sh -euc 'git clone -q -b "$1" /in.bundle /work/repo; cd /work/repo
     git remote set-url origin /no-remote-here/commit-and-it-is-collected
     git config push.autoSetupRemote true # so that a push fails on that, not on having no upstream
     git config user.name "$3"; git config user.email "$4"; git checkout -q -b "$2"
-    for note in "$HOME/.claude/CLAUDE.md" "$HOME/.pi/agent/AGENTS.md"; do
+    for note in "$HOME/.claude/CLAUDE.md" "$HOME/.pi/agent/AGENTS.md" "$HOME/.fx/AGENTS.md"; do
       [ ! -f "$note" ] || WHO="$5" perl -pi -e "s/\@WHO\@/\$ENV{WHO}/g" "$note"
     done' \
     sh "$branch" "box/$id" "$(git config user.name || echo box)" "$(git config user.email || echo box@localhost)" "$(git config user.name || echo "whoever started you")" || die "the clone in the VM failed"
   vm_drop_file "$vm" /in.bundle || true
   [ -z "$socket" ] || vm_socket "$vm" || die "the socket couldn't be put in the VM"
+  [ -z "$model_port" ] || vm_port "$vm" "$model_port" || die "the port of this Mac couldn't be put in the VM"
   [ -z "$browsers" ] || tell_browsers || die "the browsers couldn't be set up in the VM"
   [ -z "$mac_browser" ] || { vm_browser "$vm" && tell_mac_browser "$kind"; } || die "the browser couldn't be put in the VM"
   tell_agent "$kind" || die "this Mac's settings couldn't be put in the VM"
@@ -438,7 +472,7 @@ new() { # claude|pi words...
 
 # One command in a VM of its own. The code is the command's, or 125 where it is box that failed.
 command_in() { # words...
-  local repo sha dirty reach logins url model registry registry_login more proxy_root rc=0 no
+  local repo sha dirty reach logins url model registry registry_login more proxy_root harnesses fx_settings model_port rc=0 no
   local memory cores socket given_id commit role browsers mac_browser environment="" asked used
   guard; die_code=125 code=125 vm="box-run-$$-$RANDOM"
   own_options run "$@"; shift "$used"
@@ -519,26 +553,28 @@ list() { # [--json]
 }
 
 # Where the agent keeps its conversations inside, a folder for each folder it worked in.
-talks() { case "$(known agent)" in claude) echo /home/node/.claude/projects ;; pi) echo /home/node/.pi/agent/sessions ;; *) return 1 ;; esac; }
+talks() { case "$(known agent)" in claude) echo /home/node/.claude/projects ;; pi) echo /home/node/.pi/agent/sessions ;; fx) echo /home/node/.fx/sessions ;; *) return 1 ;; esac; }
 
 # What the box says is data: it is passed on as it is, and nothing here reads it.
 conversation() { # [-n LINES]
-  local lines=+1 where state rc=0 saved="$boxes/$id/conversation.tgz"
+  local lines=+1 where files state rc=0 saved="$boxes/$id/conversation.tgz"
   case "${1:-}" in
     "") ;;
     -n) lines="${2:-}"; case "$lines" in "" | *[!0-9]*) die "-n takes a number of lines" ;; esac ;;
     *) die "box conversation takes -n LINES only" ;;
   esac
   where="$(talks)" || die "unknown agent $(known agent)"
+  files="*/*$id.jsonl"; [ "$(known agent)" != fx ] || files="v2/*/log.jsonl" # mostly there is one
   state="$(vm_state "$vm")" || die "msb can't say what $id is doing"
   if [ "$state" = none ]; then
     [ -f "$saved" ] || die "$id is deleted, and had no conversation"
-    tar -xzOf "$saved" "./*/*$id.jsonl" | tail -n "$lines" || die "couldn't read $saved"
+    tar -xzOf "$saved" "./$files" | tail -n "$lines" || die "couldn't read $saved"
     return
   fi
   wake
   # shellcheck disable=SC2016
-  vm_run "$vm" sh -c 'n="$3"; set -- "$1"/*/*"$2".jsonl; [ -f "$1" ] || exit 3; exec tail -n "$n" "$1"' sh "$where" "$id" "$lines" || rc=$?
+  vm_run "$vm" sh -c 'n="$3"; set -- "$1"/$2; [ -f "$1" ] || exit 3
+    [ $# -gt 1 ] || exec tail -n "$n" "$1"; cat $(ls -tr "$@") | tail -n "$n"' sh "$where" "$files" "$lines" || rc=$?
   sleep_again
   case $rc in 0) ;; 3) die "no conversation in $id yet" ;; *) die "couldn't read the conversation in $id" ;; esac
 }
@@ -601,16 +637,26 @@ remove() {
   say "$id is deleted. Saved in $dir"
 }
 
+fx_on() { # image from start-of-its-name: puts fx on top of an image, where that isn't done
+  ! vm_image_exists "$1" || return 0
+  one_at_a_time; made=1
+  say "putting fx on top, a few seconds"
+  vm_image_build "$1" "$lib/box-fx.sh" "$proxy_root" "$2" || die "the image with fx wasn't made"
+  vm_images_drop "$3" "$1"
+}
+
 images() { # [--browsers]
   local made=""
   case "$*" in "" | --browsers) ;; *) die "box image takes --browsers only" ;; esac
-  settings_for claude # for proxy_root
+  settings_for run # for proxy_root, and whether fx is asked for
   vm_ready
   if ! vm_image_exists "$image"; then
     one_at_a_time; made=1
     say "making the image, a minute or so"; vm_image_build "$image" "$lib/box-image.sh" "$proxy_root" || die "the image wasn't made"
-    # Those with browsers first: made from an older plain one, no box can use them now, and msb
+    # Those made from it first: made from an older plain one, no box can use them now, and msb
     # refuses to delete an image that another was made from.
+    vm_images_drop box-fxbrowsers- "$fx_browsers_image"
+    vm_images_drop box-fx- "$fx_image"
     vm_images_drop box-browsers- "$browsers_image"
     vm_images_drop box-image- "$image"
   fi
@@ -618,8 +664,13 @@ images() { # [--browsers]
     one_at_a_time; made=1
     say "making the one with browsers, two minutes or so"
     vm_image_build "$browsers_image" "$lib/box-browsers.sh" "$proxy_root" "$image" || die "the image with browsers wasn't made"
+    vm_images_drop box-fxbrowsers- "$fx_browsers_image"
     vm_images_drop box-browsers- "$browsers_image"
   fi
+  case " $harnesses " in *" fx "*)
+    fx_on "$fx_image" "$image" box-fx-
+    [ -z "${1:-}" ] || fx_on "$fx_browsers_image" "$browsers_image" box-fxbrowsers- ;;
+  esac
   [ -n "$made" ] || say "the image is up to date"
 }
 
@@ -634,32 +685,36 @@ setup() {
 
 # Which logins boxes get here, by the name each has in the store: "what name variable" a line.
 logins_here() {
-  local kind reach logins url model registry registry_login more proxy_root
-  for kind in claude pi; do
-    settings_for "$kind"; printf '%s\n' "$logins" | awk -v kind=$kind 'NR == 1 { print kind, $2, $1 }'
+  local kind reach logins url model registry registry_login more proxy_root harnesses fx_settings model_port
+  settings_for run
+  for kind in $harnesses; do
+    settings_for "$kind"; [ -z "$logins" ] || printf '%s\n' "$logins" | awk -v kind=$kind 'NR == 1 { print kind, $2, $1 }'
   done
   [ -z "$registry_login" ] || echo "npm $registry_login BOX_NPM_LOGIN"
 }
 
-login() { # [claude]
-  local all what name variable rc typed="" more line=""
+login() { # [claude|fx]
+  local all what name="" variable="" rc typed="" more line=""
   vm_ready; all="$(logins_here)" || exit 1
   case "$*" in
     "")
       while read -r what name _; do
+        [ -n "$what" ] || continue
         rc=0; vm_login_stored "$name" || rc=$?
         case $rc in 0) rc=stored ;; 1) rc="not stored" ;; *) rc="can't tell" ;; esac
         printf '%-6s  %-10s  %s\n' "$what" "$rc" "$name"
       done <<< "$all"
       return ;;
-    claude) ;;
-    *) die "box login takes claude, or nothing. Another is stored by its name (box login lists them): $(vm_login_how NAME)" ;;
+    claude | fx) ;;
+    *) die "box login takes claude, fx, or nothing. Another is stored by its name (box login lists them): $(vm_login_how NAME)" ;;
   esac
-  read -r _ name variable <<< "$all" # claude's is the first
+  while read -r what rc more; do [ "$what" != "$1" ] || name="$rc" variable="$more"; done <<< "$all"; more=""
+  [ -n "$name" ] || die "$1 has no login on this Mac, by $box_settings"
   if [ "$variable" = CLAUDE_CODE_OAUTH_TOKEN ]; then
     say "Claude's login for boxes is a token of its own. In another tab run
   claude setup-token
 say yes in the browser, and copy the token it prints. It stays in this Mac's store: a box gets a placeholder."
+  elif [ "$1" = fx ]; then say "give the key for fx's model. It is kept in this Mac's store, as $name: a box gets a placeholder."
   else say "$box_settings has Claude in a box use $variable: paste what goes in it"; fi
   # Nothing is shown from the prompt to the end of a paste. That can be several lines, as a narrow
   # terminal breaks the token, and the last may wait for its enter. No length says that a token is
@@ -694,7 +749,7 @@ say yes in the browser, and copy the token it prints. It stays in this Mac's sto
 main() {
   local cmd="${1:-}"; [ $# -eq 0 ] || shift
   case "$cmd" in
-    claude | pi) new "$cmd" "$@" ;;
+    claude | pi | fx) new "$cmd" "$@" ;;
     --resume) vm_ready; find_box "${1:-}"; shift; one_message "$@"; hold; nobody_in; wake; agent "$@" ;;
     run) command_in "$@" ;;
     ls) list "$@" ;;

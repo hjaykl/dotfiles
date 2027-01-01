@@ -15,6 +15,7 @@
 # Programs, and not rules alone: box runs from a folder of its own, so they stay together.
 .bin/box
 .bin/lib/box-browsers.sh
+.bin/lib/box-fx.sh
 .bin/lib/box-image.sh
 .bin/lib/box-msb.sh
 

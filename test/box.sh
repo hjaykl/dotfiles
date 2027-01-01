@@ -10,7 +10,7 @@
 # the bash this runs in: `/bin/bash test/box.sh` is macOS's 3.2, `bash test/box.sh` the one on the PATH.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-groups="in gateway settings refused out back limits browsers run program overlap rm keeps-work keeps-saves keeps-short lock alone setup login"
+groups="in gateway settings refused out back limits browsers run program fx fx-settings fx-images wakes overlap rm keeps-work keeps-saves keeps-short lock alone setup login"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; trap 'rm -rf "$logs"' EXIT; pids=""; failed=0
   for g in $groups; do "$BASH" "$0" "$g" > "$logs/$g" 2>&1 & pids="$pids $!"; done
@@ -67,7 +67,7 @@ case "$1" in
     echo Running > "$vm/$name/state"
     while [ -e "$FAKE/hold-run" ]; do sleep 0.05; done
     [ -z "$copy" ] || cp "${copy%%:*}" "$vm/$name/root${copy#*:}" ;;
-  start) linger; sleep 0.1; [ -d "$vm/${!#}" ] || exit 1; echo Running > "$vm/${!#}/state" ;;
+  start) linger; while [ -e "$FAKE/hold-start" ]; do sleep 0.05; done; sleep 0.1; [ -d "$vm/${!#}" ] || exit 1; echo Running > "$vm/${!#}/state" ;;
   stop) echo Stopped > "$vm/${!#}/state" ;;
   rm) rm -rf "${vm:?}/${!#}" ;;
   ls) for d in "$vm"/*/; do [ ! -d "$d" ] || printf '{"name":"%s","status":"%s"}\n' "$(basename "$d")" "$(cat "$d/state")"; done | jq -s . ;;
@@ -77,7 +77,9 @@ case "$1" in
     name="$1"; shift; [ "$1" = -- ] && shift
     [ "$(cat "$vm/$name/state" 2>/dev/null)" = Running ] || { echo "not running" >&2; exit 1; }
     case "$1" in
-      bash | socat) ;; # the image's recipe; the socket, which this can't have
+      bash | socat | node) # the image's recipe; the socket and the port, which this can't have
+        case "$*" in *"$(cat "$FAKE/recipe-says" 2>/dev/null || echo nothing-of-it)"*) echo "its own words" >&2; exit 1 ;; esac ;;
+      env) printf '%s\n' "$*" >> "$FAKE/agent" ;; # fx
       claude | pi)
         printf '%s\n' "$*" >> "$FAKE/agent"
         cat "$FAKE/log" > "$vm/$name/logs/runtime.log" 2>/dev/null
@@ -476,6 +478,107 @@ new_box claude; run conversation "$id"; is "none yet is said" "$rc $(grep -c 'no
 fresh; new_box pi; mkdir -p "$g/home/node/.pi/agent/sessions/--work-repo--"; echo '{"pi":1}' > "$g/home/node/.pi/agent/sessions/--work-repo--/2026_$id.jsonl"
 run conversation "$id"; is "pi's" "$rc $out" '0 {"pi":1}'
 ;;
+fx) # --- fx, as the other two
+mkdir -p "$FAKE/image-home/.fx"; echo '{"auto_upgrade":false,"permission_mode":"full-access"}' > "$FAKE/image-home/.fx/settings.json"; echo "@WHO@ made it" > "$FAKE/image-home/.fx/AGENTS.md"
+images() { grep '^<run>' "$FAKE/calls" | grep -oE 'box-[a-z]+-[0-9a-f]+' | grep -v '^box-run' | sed 's/-[0-9a-f]*$//' | sort -u | xargs; }
+mine='"harnesses":["claude","pi","fx"],"fx":{"address":"http://127.0.0.1:18741/v1/","model":"some/model:1","login":"box/some-key"}'
+fresh; run fx hi; is "a Mac that doesn't ask for it says so, and starts nothing" "$rc $(grep -c '^<run>' "$FAKE/calls") $(grep -c 'add "fx" to "harnesses"' <<< "$out")" "1 0 1"
+settings <<< "{$mine}"; mkdir -p "$HOME/.local/state/mcp-gateway"; fresh
+mkdir -p "$HOME/.local/state/mcp-gateway"; echo "implementer true aa" > "$HOME/.local/state/mcp-gateway/hashes"
+mkdir -p "$HOME/.local/state/box"; new_box fx --memory 2G --cores 2 "fix it" --effort high
+is "box fx starts one, from the image with fx" "$rc $(images)" "0 box-fx"
+is "  asks for no permission, doesn't update, and has its words" "$(cat "$FAKE/agent")" "env SHELL=/bin/bash FX_AUTO_UPGRADE=0 fx --permission-mode full-access fix it --effort high"
+has "  in this terminal" "$(grep '<fx>' "$FAKE/calls")" "<exec><-t><-u><node><-w></work/repo>"
+has "  memory and cores" "$(grep '^<run>' "$FAKE/calls")" "<-c><2><-m><2G>"
+is "its model's port of this Mac is all that is added, and no gateway" "$(arg_after --net-rule)" "allow@host:tcp:18741,allow@registry.npmjs.org:tcp:443"
+is "  which is put in once, by the same number" "$(grep -c '^<exec><-q><-d>.*<node>.*<18741><host.microsandbox.internal>' "$FAKE/calls")" 1
+is "its key is named, not given" "$(logins)" "BOX_MODEL_KEY: value: store: box/some-key allow: [host.microsandbox.internal] substitution: headers: true header_fields: [authorization] require_tls_identity: false "
+is "fx is told its model, beside what the image told it" "$(jq -c '[.auto_upgrade, .permission_mode, .provider, .models.model, .providers.model]' "$g/home/node/.fx/settings.json")" '[false,"full-access","model","some/model:1",{"model_defaults":{"supports_tool_use":true},"base_url":"http://127.0.0.1:18741/v1","protocol":"openai-chat-completions","auth":{"type":"bearer","env":"BOX_MODEL_KEY"}}]'
+is "  and who made the box" "$(cat "$g/home/node/.fx/AGENTS.md")" "Test Person made it"
+is "its VM is stopped, and kept" "$(cat "$FAKE/vm/box-$id/state")" Stopped
+seq="$(printf '%s' "$out" | tr -d '\r' | grep -a -o '7577;[^\\]*' | head -1)"; argv="$(printf '%s' "$seq" | sed 's/.*argv=\([^:]*\).*/\1/')"
+is "Rex is told how to bring it back" "$(IFS=,; for a in $argv; do printf '%s' "$a" | base64 -D; printf ' '; done)" "$box --resume $id "
+: > "$FAKE/agent"; : > "$FAKE/calls"; run --resume "$id"
+is "back before it ever talked: a new conversation, and the port again" "$rc $(cat "$FAKE/agent") $(grep -c '^<exec><-q><-d>.*<18741><host' "$FAKE/calls")" "0 env SHELL=/bin/bash FX_AUTO_UPGRADE=0 fx --permission-mode full-access 1"
+mkdir -p "$g/home/node/.fx/sessions/v2/a" "$g/home/node/.fx/sessions/v2/b"; echo '{"a":1}' > "$g/home/node/.fx/sessions/v2/a/log.jsonl"
+: > "$FAKE/agent"; run --resume "$id" "go on"; has "after that, its last conversation" "$(cat "$FAKE/agent")" "fx --permission-mode full-access --resume last go on"
+run conversation "$id"; is "box conversation" "$rc $out" '0 {"a":1}'
+echo '{"b":1}' > "$g/home/node/.fx/sessions/v2/b/log.jsonl"; touch -t 200001010000 "$g/home/node/.fx/sessions/v2/b/log.jsonl"
+run conversation "$id"; is "  and more than one, in their order" "$rc $out" '0 {"b":1}
+{"a":1}'
+run ls --json; is "box ls" "$(jq -r '.[] | "\(.agent) \(.state)"' <<< "$out")" "fx stopped"
+work new; run pull "$id"; is "box pull" "$rc $(git -C "$repo" log -1 --format=%s "box/$id")" "0 new"
+run rm "$id"; is "box rm" "$rc $(vm)" "0 gone"; run conversation "$id"; is "  with its conversation saved" "$rc $(grep -c '^{' <<< "$out")" "0 2"
+for words in "--role reviewer hi" "--commit HEAD hi" "fix it"; do : > "$FAKE/calls"; run fx $words; is "refused: $words" "$rc $(grep -c '^<run>' "$FAKE/calls")" "1 0"; done
+fresh; echo "from-snapshot" > "$FAKE/fail"; run fx hi; has "a missing key is stored by box" "$out" "box login fx"
+fresh; echo "18741" > "$FAKE/fail"; run fx hi; is "a port that can't be put in leaves no box" "$rc $(ls "$FAKE/vm" "$HOME/.local/state/box" | grep -c ^box-)" "1 0"
+printf '#!/bin/sh\n' > "$tmp/bin/certutil"; chmod +x "$tmp/bin/certutil"
+fresh; new_box fx --browsers hi; is "--browsers: the image with fx and those" "$rc $(images) $(arg_after -e | cut -d= -f1)" "0 box-fxbrowsers PLAYWRIGHT_BROWSERS_PATH"
+# The other agents and commands, on a Mac that asks for fx.
+fresh; new_box claude hi; is "claude has nothing of fx: its image, sites and logins are as ever" "$rc $(images) $(grep -c 18741 "$FAKE/calls") $(logins)" "0 box-image 0 CLAUDE_CODE_OAUTH_TOKEN: value: store: box/claude allow: [api.anthropic.com] substitution: headers: true header_fields: [authorization] "
+fresh; run run -- true; is "nor has a command" "$rc $(images) $(grep -c 18741 "$FAKE/calls") $(cat "$FAKE/secret-conf")" "0 box-image 0 {}"
+;;
+fx-settings) # --- fx's model, and the settings that can't be used
+here() { id="$(ls "$HOME/.local/state/box" | head -1)"; g="$FAKE/vm/box-$id/root"; }
+told() { jq -c "$1" "$g/home/node/.fx/settings.json"; }
+fresh; settings <<< '{"harnesses":["fx"],"fx":{"address":"https://models.example.com:8443/anthropic/v1","protocol":"anthropic-messages","model":"m","login":"box/x","connection":{"timeouts":{"stall_ms":5},"model_defaults":{"context_window":200000}}}}'
+run fx hi; here; is "a site, in another protocol: that site, and its header" "$rc $(arg_after --net-rule) $(logins)" "0 allow@models.example.com:tcp:8443,allow@registry.npmjs.org:tcp:443 BOX_MODEL_KEY: value: store: box/x allow: [models.example.com] substitution: headers: true header_fields: [x-api-key] "
+is "  and more of fx's own settings, the window among them" "$(told .providers.model)" '{"model_defaults":{"supports_tool_use":true,"context_window":200000},"timeouts":{"stall_ms":5},"base_url":"https://models.example.com:8443/anthropic/v1","protocol":"anthropic-messages","auth":{"type":"none"},"headers":{"x-api-key":{"env":"BOX_MODEL_KEY"}}}'
+is "  and no port of this Mac" "$(grep -c '<host' "$FAKE/calls") $(ls "$HOME/.local/state/box/$id/port" 2>/dev/null)" "0 "
+run claude hi; is "an agent the list leaves out isn't started" "$rc $(grep -c 'no claude in boxes' <<< "$out")" "1 1"
+fresh; settings <<< '{"harnesses":["fx"],"fx":{"address":"http://localhost:18741","model":"m"}}'; run fx hi; here
+is "a model that wants no key" "$rc $(cat "$FAKE/secret-conf") $(told .providers.model.auth) $(ls "$HOME/.local/state/box/$id/logins" 2>/dev/null)" '0 {} {"type":"none"} '
+fresh; settings <<< '{"harnesses":["fx"]}'; run fx hi
+is "without any, the gateway fx knows" "$rc $(arg_after --net-rule) $(grep -c 'store: box/ai-gateway' "$FAKE/secret-conf")" "0 allow@ai-gateway.vercel.sh:tcp:443,allow@registry.npmjs.org:tcp:443 1"
+kind=fx; fresh; mkdir -p "$HOME/.local/state/box"
+while IFS='|' read -r s why; do
+  refused "fx: $s" "$why" <<< "$(jq -c ".fx += {$s}" <<< '{"harnesses":["fx"],"fx":{"address":"http://127.0.0.1:18741/v1","model":"m"}}')"
+done <<'BAD'
+"address":"http://192.0.2.7:8000/v1"|plain http
+"address":"http://127.0.0.1/v1"|plain http
+"address":"http://127.0.0.1:99999/v1"|plain http
+"address":"https://127.0.0.1:8000/v1"|is a number
+"model":""|fx.model
+"protocol":"grpc"|fx.protocol
+"headers":["*"]|fx.headers
+"connection":{"auth":{}}|set beside it
+"variable":"X"|no setting "variable"
+BAD
+refused "an agent there isn't" "harnesses are of" <<< '{"harnesses":["fx","emacs"]}'; refused "no agent" "harnesses are of" <<< '{"harnesses":[]}'
+;;
+fx-images) # --- Its image, on top of the others, which stay as they are
+made() { sed -nE 's/^<snap><create><-q><(box-[a-z]+)-[0-9a-f]+>.*/\1/p' "$FAKE/calls" | xargs; }
+names() { grep -oE '^<snap><ls><box-[a-z]+-[0-9a-f]+>' "$FAKE/calls" | sort -u | sed 's/.*<//; s/>//' | xargs; }
+fresh; run image --browsers; usual="$(names)"
+is "the plain image's name is made of what it always was" "${usual##* }" "box-image-$({ echo node:24-trixie-slim; cat "$root/.bin/lib/box-image.sh"; } | shasum -a 256 | cut -c1-12)"
+is "  and a Mac that doesn't ask for fx looks for no other, and makes nothing" "$rc $(wc -w <<< "$usual" | tr -d ' ') $(made)" "0 2 "
+echo '{"harnesses":["claude","pi","fx"]}' | settings; : > "$FAKE/calls"; run image --browsers
+is "with fx those two names are the same" "$(names | tr ' ' '\n' | grep -v box-fx | xargs)" "$usual"
+echo "snap ls box-fx-" > "$FAKE/fail"; : > "$FAKE/calls"; run image
+is "fx's is made from the plain one, which stays" "$rc $(made) $(grep '^<run>' "$FAKE/calls" | grep -oE '<--from-snapshot><box-image-[0-9a-f]+>' | sed 's/.*<//; s/>//')" "0 box-fx ${usual##* }"
+is "  by its own recipe" "$(grep -c '<bash></box-fx.sh>' "$FAKE/calls")" 1
+run fx hi; is "  which is asked for, where there is none" "$rc $(grep -c 'box image$' <<< "$out")" "1 1"
+echo "snap ls box-" > "$FAKE/fail"; : > "$FAKE/calls"; run image --browsers; is "all four, where there is none" "$rc $(made)" "0 box-image box-browsers box-fx box-fxbrowsers"
+echo '[{"name":"box-image-0"},{"name":"box-browsers-0"},{"name":"box-fx-0"},{"name":"box-fxbrowsers-0"},{"name":"mine"}]' > "$FAKE/snaps"
+: > "$FAKE/calls"; run image; is "new ones take the old ones with them, those made from another first" "$(sed -nE 's/^<snap><rm>.*<([^<>]+)>$/\1/p' "$FAKE/calls" | awk '!seen[$0]++' | xargs)" "box-fxbrowsers-0 box-fx-0 box-browsers-0 box-image-0"
+echo "snap ls box-fx-" > "$FAKE/fail"; echo /box-fx.sh > "$FAKE/recipe-says"; : > "$FAKE/calls"; run image
+is "a recipe that stops, as at a wrong checksum: no image, and its words are heard" "$rc $(made) $(grep -c 'its own words' <<< "$out") $(grep -c "image with fx wasn't made" <<< "$out")" "1  1 1"
+rm "$FAKE/recipe-says" "$FAKE/snaps"
+;;
+wakes) # --- Ended from outside while a box that is there starts
+for words in "--resume" "pull" "conversation"; do for sig in TERM HUP INT; do
+  fresh; new_box claude; talk; : > "$FAKE/calls"; : > "$FAKE/agent"; touch "$FAKE/hold-start"
+  (cd "$repo" && exec python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.execv(sys.argv[1], sys.argv[1:])' "$box" $words "$id") </dev/null >/dev/null 2>&1 & p=$!
+  for i in $(seq 100); do ! grep -q '^<start>' "$FAKE/calls" || break; sleep 0.05; done
+  kill -$sig $p; sleep 0.1; rm "$FAKE/hold-start"; rc=0; wait $p || rc=$?
+  sleep 0.5 # a start that box didn't wait for is done by now
+  case $sig in INT) want=130 ;; TERM) want=143 ;; HUP) want=129 ;; esac
+  is "$sig during box $words: its VM is stopped, and no agent started" "$rc $(cat "$FAKE/vm/box-$id/state") $(wc -l < "$FAKE/agent" | tr -d ' ')" "$want Stopped 0"
+done; done
+fresh; new_box claude; touch "$FAKE/hold"; (cd "$repo" && exec "$box" --resume "$id" on) </dev/null >/dev/null 2>&1 & p=$!
+for i in $(seq 100); do grep -q ' on$' "$FAKE/agent" && break; sleep 0.05; done; sleep 0.3; kill -HUP $p; rm "$FAKE/hold"; rc=0; wait $p || rc=$?
+is "a tab that closes once the agent is in there still leaves it running" "$rc $(cat "$FAKE/vm/box-$id/state")" "129 Running"
+;;
 overlap) # --- While a box is being made, and several commands on one
 uuid=0d9c1d5e-1111-4222-8333-444455556666; id=$uuid; export TMPDIR="$tmp"
 left() { ls "$FAKE/vm" "$HOME/.local/state/box" 2>/dev/null | grep -v ':$' | grep .; ls -d "$tmp"/box-in.* 2>/dev/null; }
@@ -667,6 +770,15 @@ touch "$FAKE/files/user/$(printf box/claude | shasum -a 256 | cut -d' ' -f1)"; r
 is "a store in files is read by its names" "$(tr -s ' ' <<< "$out" | tr '\n' ';')" "claude stored box/claude;pi not stored box/ai-gateway;"
 echo '{}' > "$FAKE/store-status"; run login; has "and one it doesn't know isn't guessed at" "$out" "can't tell"
 run login pi; has "another is stored by msb" "$rc $out" "secret set NAME"
+give_fx() { out="$(printf "$1" | "$box" login fx 2>&1)"; rc=$?; printf '%s\n' "$out" >> "$tmp/all-output"; }
+give_fx "k\n"; is "fx's isn't taken where fx isn't asked for" "$rc $(grep -c 'fx has no login' <<< "$out")" "1 1"
+settings <<< '{"harnesses":["claude","pi","fx"],"fx":{"address":"http://127.0.0.1:18741/v1","model":"m","login":"box/some-key"}}'
+give_fx "key-4\n"; is "fx's is stored under the settings' name for it" "$rc $(stored box_some-key)" "0 key-4"
+is "  not shown, nor in an argument" "$(grep -c key-4 <<< "$out") $(grep -c key-4 "$FAKE/calls")" "0 0"
+rm -f "$FAKE/store-status"; run login; has "  and listed" "$(tr -s ' ' <<< "$out")" "fx stored box/some-key"
+settings <<< '{"harnesses":["fx"],"fx":{"address":"http://127.0.0.1:18741/v1","model":"m"}}'
+run login; is "none is listed where its model wants none" "$rc $out" "0 "
+rm "$HOME/.config/box/settings.json"
 ;;
 esac
 

@@ -11,6 +11,11 @@
 #     "pi": { "address": "https://api.business.githubcopilot.com",
 #             "variable": "COPILOT_GITHUB_TOKEN", "headers": ["authorization"],
 #             "login": "box/copilot", "model": "github-copilot/claude-opus-4.8" },
+#     "harnesses": ["claude", "pi", "fx"],
+#     "fx": { "address": "http://127.0.0.1:18741/v1", "protocol": "openai-chat-completions",
+#             "model": "some-model", "login": "box/fx",
+#             "connection": { "model_defaults": { "context_window": 200000, "max_output_tokens": 16000 },
+#                             "timeouts": { "first_response_ms": 600000 } } },
 #     "registry": { "address": "https://npm.example.com/team", "login": "box/npm" },
 #     "reach": ["docs.example.com", "files.example.com:8443"],
 #     "private": ["models.example.com:443"],
@@ -20,6 +25,19 @@
 # variable: what the agent reads its login from. headers: the ones it sends it in.
 # login: its name in msb's store (`msb secret set NAME`), never the login itself.
 # model: Claude's may be left out; pi's is its provider's name, a slash, the model.
+# harnesses: which agents boxes may have here; claude and pi without it. With fx in it,
+# `box image` makes an image for fx too, on top of the one that is there.
+# fx: the address is what comes before /chat/completions, /responses (openai-responses) or
+# /messages (anthropic-messages); without "protocol" it is the first. login may be left out, for
+# a model that wants none; headers, where it isn't sent as the protocol has it.
+#   A model on this network over plain http goes by a port of this Mac: http://127.0.0.1:PORT,
+# where something of yours listens and passes it on, such as
+#   socat TCP-LISTEN:18741,bind=127.0.0.1,fork,reuseaddr TCP:the-model's-machine:8000
+# A box reaches that one port of the Mac and no other.
+#   connection: more of fx's own settings for it. Give it context_window, the model's, or fx
+# can't tell when to shorten its conversation. Some 100,000 tokens is the least to work with: at
+# 40,000 fx shortened it seven times in nine minutes, went in circles and changed no file.
+#   Without "fx" it is Vercel's AI Gateway, with pi's login, and the model fx takes by itself.
 # registry: npm's, in place of the public one; its login may be left out.
 # reach: more sites. private: the host:port, among those above, that may be on a
 # private address (behind a VPN, say). proxy_root: for a network whose proxy opens HTTPS
@@ -35,24 +53,29 @@
 # stored as above, pi sends its placeholder and renews nothing.
 box_settings="${XDG_CONFIG_HOME:-$HOME/.config}/box/settings.json"
 
-# Sets, for claude, pi or run. A command (`box run`) gets no model's address and no
+# Sets, for claude, pi, fx or run. A command (`box run`) gets no model's address and no
 # model's login: npm's, and the sites in `reach`.
 #   reach     the sites, "host:port" a line, with " private" after one that may be
 #   logins    "variable name-in-the-store host headers" a line
 #   proxy_root  the certificate's file, or empty
+#   harnesses   the agents boxes may have here
+#   fx_settings  for fx: what its own settings get, as JSON, or empty
+#   model_port  for fx: the port of this Mac its model is at, or empty
 #   url model registry registry_login more    what to tell the agent and npm; empty: nothing
-settings_for() { # claude|pi|run
-  local lines what address variable headers login name allowed="" npm=registry.npmjs.org:443
-  url="" model="" registry="" registry_login="" more="" proxy_root=""
+settings_for() { # claude|pi|fx|run
+  local lines what address variable headers login name extra allowed="" npm=registry.npmjs.org:443
+  url="" model="" registry="" registry_login="" more="" proxy_root="" harnesses="claude pi" fx_settings="" model_port=""
   case "$1" in
     claude) reach=api.anthropic.com:443 logins="CLAUDE_CODE_OAUTH_TOKEN box/claude api.anthropic.com authorization" ;;
     pi) reach=ai-gateway.vercel.sh:443 logins="AI_GATEWAY_API_KEY box/ai-gateway ai-gateway.vercel.sh authorization, x-api-key" ;;
+    fx) reach=ai-gateway.vercel.sh:443 logins="AI_GATEWAY_API_KEY box/ai-gateway ai-gateway.vercel.sh authorization" ;;
     run) reach="" logins="" ;;
   esac
   if [ -e "$box_settings" ] || [ -L "$box_settings" ]; then
     lines="$(settings_lines "$1")" || die "$box_settings can't be used"
-    while IFS=$'\t' read -r what address variable login headers name; do
+    while IFS=$'\t' read -r what address variable login headers name extra; do
       case "$what" in
+        harnesses) harnesses="$address" ;;
         proxy_root)
           proxy_root="${address/#\~\//$HOME/}"
           case "$proxy_root" in /*) ;; *) die "$box_settings: proxy_root: give the whole path, or one from ~/" ;; esac
@@ -63,6 +86,18 @@ settings_for() { # claude|pi|run
           site "$address"; reach="$site"
           url="https://$host$([ "$port" = 443 ] || echo ":$port")$path" model="$name"
           logins="$variable $login $host $headers"
+          ;;
+        fx) # variable is its protocol here, and a login of - is none
+          if [[ $address =~ ^http://(127\.0\.0\.1|localhost):([1-9][0-9]{0,4})(/[A-Za-z0-9._~/%-]*)?$ ]] && [ "${BASH_REMATCH[2]}" -le 65535 ]; then
+            model_port="${BASH_REMATCH[2]}" url="$address" host="$VM_MAC" reach="$VM_MAC:$model_port"
+          else site "$address"; reach="$site"; url="https://$host$([ "$port" = 443 ] || echo ":$port")$path"; fi
+          while [ "${url%/}" != "$url" ]; do url="${url%/}"; done
+          logins=""; [ "$login" = - ] || logins="BOX_MODEL_KEY $login $host $headers"
+          fx_settings="$(jq -nc --arg url "$url" --arg protocol "$variable" --arg headers "${logins:+$headers}" --arg model "$name" --argjson more "$extra" '
+            ($headers | split(", ")) as $in | {provider: "model", models: {model: $model}, providers: {model:
+              ({model_defaults: {supports_tool_use: true}} * $more + {base_url: $url, protocol: $protocol}
+              + {auth: (if $in | index("authorization") then {type: "bearer", env: "BOX_MODEL_KEY"} else {type: "none"} end)}
+              + ($in - ["authorization"] | if . == [] then {} else {headers: (map({(.): {env: "BOX_MODEL_KEY"}}) | add)} end))}}')"
           ;;
         registry)
           site "$address"; npm="$site"
@@ -95,7 +130,7 @@ reach_gateway() { # role
 # The file's settings for this agent, a line each, tabs between; or says what is wrong
 # with it. An agent's four go together: with one left out, a default would send one
 # address the login of another.
-settings_lines() { # claude|pi|run
+settings_lines() { # claude|pi|fx|run
   jq -r --arg kind "$1" '
     def wrong($why): "box: \($why)\n" | halt_error(1);
     def only($where; $names): if type != "object" then wrong("\($where) has to be { … }") else . end
@@ -111,10 +146,23 @@ settings_lines() { # claude|pi|run
           | map(word("\($k).headers"; "[A-Za-z0-9-]+")) | join(", ")),
         (if $k == "pi" then .model | word("pi.model (provider/model)"; "[A-Za-z0-9._-]+/[!-~]+")
           else .model // "" | word("claude.model"; "[!-~]*") end)];
-    only("the file"; ["claude", "pi", "registry", "reach", "private", "proxy_root"])
+    def fx: only("fx"; ["address", "protocol", "headers", "login", "model", "connection"])
+      | (.protocol // "openai-chat-completions" | word("fx.protocol"; "(openai-chat-completions|openai-responses|anthropic-messages)")) as $protocol
+      | ["fx", (.address | address("fx.address")), $protocol, (if has("login") then .login | login("fx.login") else "-" end),
+        (.headers // [if $protocol == "anthropic-messages" then "x-api-key" else "authorization" end] | list("fx.headers")
+          | if . == [] then wrong("fx.headers is empty") else . end | map(word("fx.headers"; "[A-Za-z0-9-]+") | ascii_downcase) | join(", ")),
+        (.model | word("fx.model"; "[!-~]+")),
+        (.connection // {} | if type != "object" then wrong("fx.connection has to be { … }") else . end
+          | [keys[] | select(IN("base_url", "protocol", "auth", "headers"))] as $own
+          | if $own != [] then wrong("fx.connection: \($own[0]) is set beside it, not in it") else tojson end)];
+    ["claude", "pi", "fx"] as $agents
+    | only("the file"; $agents + ["harnesses", "registry", "reach", "private", "proxy_root"])
     | (.private | list("private") | .[] | word("private (host:port)"; "[A-Za-z0-9.-]+:[0-9]+") | ["private", .]),
       (select(has("proxy_root")) | ["proxy_root", (.proxy_root | word("proxy_root"; "[^\\t\\n]+"))]),
       (["claude", "pi"][] as $k | select(has($k)) | .[$k] | agent($k) | select($k == $kind)),
+      (select(has("fx")) | .fx | fx | select($kind == "fx")),
+      (select(has("harnesses")) | .harnesses | list("harnesses")
+        | if . == [] or . - $agents != [] then wrong("harnesses are of claude, pi and fx, one at least") else ["harnesses", (. as $h | $agents | map(select(IN($h[]))) | join(" "))] end),
       (select(has("registry")) | .registry | only("registry"; ["address", "login"])
         | ["registry", (.address | address("registry.address")), (if has("login") then .login | login("registry.login") else empty end)]),
       (.reach | list("reach") | .[] | address("reach") | ["reach", .])
