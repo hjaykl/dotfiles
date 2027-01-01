@@ -29,11 +29,16 @@ what Jacob said there outranks the plan. The repo's note, when your brief names 
 | --- | --- |
 | It is finished and committed | `issue ready "what changed, which tests you ran, what is left"` |
 | It asked for a check or a report, and no code | `issue ready --report "the whole report"` (`-` for stdin): the report is the work, and is reviewed. Never for work that was to change code |
-| Jacob has to decide something | `issue ask "question" --option "keep: old sessions go on" --option "drop: …"`, each option with its case |
+| You need an answer or a decision | `issue ask "question" --option "keep: old sessions go on" --option "drop: …"`, each option with its case |
 | Another issue has to land first | `issue wait KEY`: you're told when it has |
 | It is too big for one issue | Commit, then `issue split -`, the whole plan on stdin with the new pieces in it. One that changes a check or the scope waits for his yes |
 | It is wrong, unneeded or can't be done as written | `issue reject "why"`, with what you would do instead |
 | The machine is broken: a tool, a login, a folder | `issue env "what"`, and `--stops` if you can't go on |
+
+**Who answers.** While you build, a question goes to your project's lead first, where there is one, and to Jacob when the
+lead passes it on or doesn't answer. Say in it when only he can decide: money, anything public, private data, deleting
+what isn't the project's, a change of direction. An answer that says it is the lead's settles the question and
+approves nothing: a plan or a review still waits for Jacob.
 
 Run none of them when you only answered him in the chat. A message that starts `[lead]` is another agent's:
 your reply goes back to it.
