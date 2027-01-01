@@ -31,3 +31,13 @@
 .config/rex/dispatch/init.lua
 .config/rex/dispatch/ops.lua
 .config/rex/dispatch/test/l4.lua
+
+# fx as a third agent of the dispatcher: how it is started and resumed and what it may do, the
+# script that reads its log, and the tests that hold both.
+.config/rex/dispatch/adapters/fx.lua
+.config/rex/dispatch/daemon.lua
+.config/rex/dispatch/test/all.sh
+.config/rex/dispatch/test/l5.lua
+.config/rex/dispatch/test/l6.lua
+.config/rex/dispatch/test/l6-live.sh
+.config/rex/dispatch/test/stand-ins/model.mjs
