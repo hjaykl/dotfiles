@@ -630,16 +630,26 @@ def read(until, most=10):
     end = time.time() + most
     while time.time() < end and until not in seen:
         if select.select([fd], [], [], 0.1)[0]:
-            try: seen += os.read(fd, 9999)
+            try: got = os.read(fd, 9999)
             except OSError: return
-read(b"then enter: ")
-os.write(fd, sys.argv[2].encode() + b"\n"); read(b"Paste the rest", 4)
-if sys.argv[3]: os.write(fd, sys.argv[3].encode() + b"\n")
+            if not got: return # box has ended
+            seen += got
+for piece in sys.argv[2:]: # each once box asks; the last one's enter is pressed again, as it was all
+    read(b"then enter: "); seen = seen.replace(b"then enter: ", b"then enter; ")
+    os.write(fd, piece.encode() + b"\n")
+read(b"then enter: "); os.write(fd, b"\n")
 read(b"no such words", 5); print(seen.decode()); sys.exit(os.waitpid(pid, 0)[1] >> 8)
 P
-out="$(python3 "$tmp/type.py" "$box" "${given:0:60}" "${given:60}")"; rc=$?
-is "typed in a terminal, its second half after a while" "$rc $(stored box_claude)" "0 $given"
-is "  nothing of it is shown" "$(grep -c xxxx <<< "$out") $(grep -c 'nothing is shown' <<< "$out")" "0 1"
+typed() { rm -rf "$FAKE/store"; out="$(python3 "$tmp/type.py" "$box" "$@")"; rc=$?; printf '%s\n' "$out" >> "$tmp/all-output"; }
+for at in 80 100 104 107; do
+  typed "${given:0:at}" "${given:at}"
+  is "typed in a terminal, ${#given} characters broken at $at, the rest after a while" "$rc $(stored box_claude)" "0 $given"
+  is "  nothing of it is shown" "$(grep -c xxxx <<< "$out") $(grep -c 'nothing is shown' <<< "$out")" "0 1"
+done
+typed "$given"; is "  whole at once" "$rc $(stored box_claude)" "0 $given"
+typed "${given:0:50}"$'\n'"${given:50:50}" "${given:100}"; is "  in three, two of them at once" "$rc $(stored box_claude)" "0 $given"
+typed "$given" "$given"; is "  given twice, it isn't stored" "$rc $(stored box_claude)" "1 "
+rm -rf "$FAKE/store"; give "${given:0:104}\n${given:104}"; is "from a pipe, with no enter at its end" "$rc $(stored box_claude)" "0 $given"
 settings <<'S'
 { "claude": { "address": "https://models.example.com", "variable": "ANTHROPIC_API_KEY", "headers": ["x-api-key"], "login": "box/claude-two" },
   "registry": { "address": "https://npm.example.com/team", "login": "box/npm" } }

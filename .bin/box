@@ -639,7 +639,7 @@ logins_here() {
 }
 
 login() { # [claude]
-  local all what name variable rc typed more
+  local all what name variable rc typed="" more line=""
   vm_ready; all="$(logins_here)" || exit 1
   case "$*" in
     "")
@@ -658,24 +658,25 @@ login() { # [claude]
   claude setup-token
 say yes in the browser, and copy the token it prints. It stays in this Mac's store: a box gets a placeholder."
   else say "$box_settings has Claude in a box use $variable: paste what goes in it"; fi
-  # Nothing is shown from the prompt to the end of a paste. That can be two lines, as a narrow
-  # terminal breaks the token, and the second may wait for its enter: a whole one has 108 characters.
+  # Nothing is shown from the prompt to the end of a paste. That can be several lines, as a narrow
+  # terminal breaks the token, and the last may wait for its enter. No length says that a token is
+  # whole, so an enter with nothing before it does (or the end of the input, from a pipe).
   echoed=""
   if [ -t 0 ]; then # echoed isn't local: the trap needs it after this function
     echoed="$(stty -g)"; trap 'stty "$echoed"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
     stty -echo; printf 'box: paste it here (nothing is shown), then enter: ' >&2
   fi
-  IFS= read -r typed || true
-  while IFS= read -r -t 1 more; do typed="$typed$more"; done
-  while [[ $typed == sk-ant-oat* && ${#typed} -lt 100 ]]; do
-    printf '\nbox: that is short for a token. Paste the rest, or enter again if it was all: ' >&2
-    IFS= read -r more && [ -n "$more" ] || break
+  while IFS= read -r more || [ -n "$more" ]; do
+    while IFS= read -r -t 1 line || [ -n "$line" ]; do more="$more$line"; line=""; done
+    [ -n "$more" ] || break
     typed="$typed$more"
+    [ -z "$echoed" ] || printf '\nbox: got that. If it was all, press enter again. If there is more, paste only the rest, then enter: ' >&2
   done
   if [ -n "$echoed" ]; then perl -MPOSIX -e 'tcflush(0, TCIFLUSH)'; stty "$echoed"; trap - EXIT INT TERM HUP; echo >&2; fi
   typed="$(printf %s "$typed" | tr -d '[:space:]')"
   [ -n "$typed" ] || die "nothing was given, so nothing is stored"
   case "$variable $typed" in
+    "CLAUDE_CODE_OAUTH_TOKEN "*sk-ant-oat*sk-ant-oat*) die "that was pasted more than once, so nothing is stored" ;;
     "CLAUDE_CODE_OAUTH_TOKEN sk-ant-oat"*) ;;
     "CLAUDE_CODE_OAUTH_TOKEN "*) die "that isn't a token from claude setup-token (they start sk-ant-oat), so nothing is stored" ;;
   esac
