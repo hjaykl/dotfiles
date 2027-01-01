@@ -5,7 +5,7 @@
 set -euo pipefail
 claude=2.1.358 pi=1.4.0 # pi has MCP of its own since 0.99
 
-# git from backports: board-screen's tests need a newer one than trixie's.
+# git from backports: some projects' tests need a newer one than trixie's.
 echo 'deb http://deb.debian.org/debian trixie-backports main' > /etc/apt/sources.list.d/backports.list
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
@@ -17,13 +17,14 @@ git config --system init.defaultBranch main # as Apple's git has it
 npm install -g --silent --no-audit --no-fund "@anthropic-ai/claude-code@$claude" "@earendil-works/pi-coding-agent@$pi"
 
 mkdir -p /work /home/node/.claude /home/node/.pi/agent
+# box puts a name in place of @WHO@ when it makes a box: that of whoever made it, as git has it.
 cat > /home/node/.claude/CLAUDE.md <<'NOTE'
 # You are in a box
 
-A small VM of your own, with a clone of one of Jacob's repos in /work/repo. You have
-full rights in here, and nothing of his Mac is reachable.
+A small VM of your own, made by @WHO@, with a clone of a repo in /work/repo. You have
+full rights in here, and nothing of the Mac it runs on is reachable.
 
-- Work on the branch you start on, and commit. Jacob collects your commits.
+- Work on the branch you start on, and commit: @WHO@ collects your commits.
 - There is no remote: push, fetch and `gh` can't work. `origin/<branch>` is where you started.
 - The network reaches your model, the npm registry and what is named below, nothing else. Don't look for a way around it.
 - What you don't commit is not collected. Say at the end what you did and what is left.

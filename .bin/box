@@ -10,6 +10,9 @@
 #   box pull ID                           its commits, into the branch box/ID here; checks out nothing
 #   box conversation ID [-n LINES]        its agent's conversation, as the agent keeps it (JSON lines)
 #   box rm ID                             delete it, once its commits and conversation are saved
+#   box setup                             get this Mac ready: microsandbox, where it is missing or
+#                                         another version, and the image. Safe to run again
+#   box login [claude]                    which logins are stored; with claude, store Claude's
 #   box image [--browsers]                make the image boxes start from (once, and when it changed);
 #                                         with --browsers, the one for such boxes too
 #
@@ -37,6 +40,11 @@
 # A box is stopped when its agent ends, and kept until `box rm`, which saves to
 # ~/.local/state/box/ID. Tests: test/box.sh, and test/box-vm.sh with real VMs.
 #
+# It needs only itself and lib/box-*.sh beside it. For a trial apart from your own boxes, set
+# both: BOX_HOME, where it keeps them (~/.local/state/box without it), and MSB_HOME, where
+# microsandbox is, with its VMs and images (~/.microsandbox; a short path, or msb refuses it).
+# Logins are in the keychain all the same, unless MSB_SECRET_STORE=file, which is msb's own.
+#
 # box run: the command starts in the clone, reaches npm and the settings' `reach`, and has
 # no model's login. Its output and exit code are box's; 125 says that box failed, and not
 # the command. An interrupted one takes its VM with it.
@@ -48,18 +56,22 @@ die_code=1
 die() { echo "box: $*" >&2; exit "$die_code"; }
 say() { echo "box: $*" >&2; }
 
-me="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" # as called (~/.bin/box): Rex's trust rule names it
+me="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")" # as called, and not where a link leads: Rex's trust rule names it
 lib="$(dirname "$(readlink -f "$0")")/lib"
 # shellcheck source=lib/box-msb.sh
 . "$lib/box-msb.sh"
+# These two are there or not: node-path.sh is for the browser's gate, the other for the tools.
 # shellcheck source=lib/node-path.sh
-. "$lib/node-path.sh" # for the browser's gate
+[ ! -f "$lib/node-path.sh" ] || . "$lib/node-path.sh"
 # shellcheck source=lib/box-settings.sh
 . "$lib/box-settings.sh"
+gateway_hint=" (mcp-gateway setup)"
 # shellcheck source=lib/mcp-gateway-env.sh
-. "$lib/mcp-gateway-env.sh"
+if [ -f "$lib/mcp-gateway-env.sh" ]; then . "$lib/mcp-gateway-env.sh"
+else gateway_hint=""; mcp_where() { mcp_site=""; }; role_in_box() { return 1; }; fi
 browser_home="$(dirname "$(dirname "$lib")")/box-browser"
-boxes="${XDG_STATE_HOME:-$HOME/.local/state}/box"
+boxes="${BOX_HOME:-${XDG_STATE_HOME:-$HOME/.local/state}/box}"
+case "$boxes $msb_home" in /*" /"*) ;; *) die "BOX_HOME and MSB_HOME have to be whole paths" ;; esac
 BOX_BASE_IMAGE=node:24-trixie-slim
 image="box-image-$({ echo "$BOX_BASE_IMAGE"; cat "$lib/box-image.sh"; } | shasum -a 256 | cut -c1-12)"
 browsers_image="box-browsers-$({ echo "$image"; cat "$lib/box-browsers.sh"; } | shasum -a 256 | cut -c1-12)"
@@ -106,7 +118,7 @@ over() {
 
 # One command at a time starts, reads or stops a box: two would stop it under each other.
 # The lock is on file 9 of this process, and goes with it. An agent at work doesn't hold
-# it. What stays running after msb must not have it: 9>&- where a VM is started.
+# it. What stays running after msb must not have it: 9>&- on the msb that starts a VM (vm_start).
 lock() { # seconds to wait
   exec 9>> "$boxes/$id/lock" || return 1
   perl -e 'use Fcntl ":flock"; open F, ">&=9" or exit 2; my $end = time + shift;
@@ -133,7 +145,7 @@ wake() {
     none) die "$id is deleted; what was saved is in $boxes/$id" ;;
   esac
   one_at_a_time
-  vm_start "$vm" 9>&- || die "$id didn't start$([ ! -f "$boxes/$id/logins" ] || login_hint "$(known logins)")"
+  vm_start "$vm" || die "$id didn't start$([ ! -f "$boxes/$id/logins" ] || login_hint "$(known logins)")"
   started=1
   [ ! -f "$boxes/$id/socket" ] || vm_socket "$vm" || { sleep_again; die "$id's socket couldn't be put in it"; }
   [ ! -f "$boxes/$id/browser" ] || vm_browser "$vm" || { sleep_again; die "$id's browser couldn't be put in it"; }
@@ -155,7 +167,7 @@ leftovers() {
   done || true
 }
 
-# A Mac with 16 GB (the mini, which runs other things too) has room for one.
+# A Mac with 16 GB, which runs other things too, has room for one.
 one_at_a_time() {
   local all other; leftovers; [ "$(sysctl -n hw.memsize)" -le 17179869184 ] || return 0
   all="$(vm_list)" || die "msb can't list the boxes"
@@ -171,7 +183,8 @@ one_message() {
 
 login_hint() { # logins, as settings_for gives them
   printf '. If a login is missing, store it (it asks, and shows nothing):'
-  printf '%s\n' "$1" | while read -r _ login _; do printf '\n  '; vm_login_how "$login"; done
+  printf '%s\n' "$1" | while read -r _ login _; do printf '\n  '
+    if [ "$login" = box/claude ] && [ ! -e "$box_settings" ]; then printf 'box login claude'; else vm_login_how "$login"; fi; done
 }
 
 # Two agents in one conversation would write over each other, and the first to end
@@ -185,6 +198,7 @@ nobody_in() {
 # by itself when this process is gone. Its files go in each time, as they have to be of one age.
 gate_pid=""
 gate_check() { # before there is a box
+  [ -d "$browser_home" ] || die "--mac-browser needs the folder box-browser, which isn't beside this box"
   command -v node >/dev/null || die "--mac-browser needs node on this Mac"
   [ -x "$browser_home/keep" ] && [ -d "$browser_home/node_modules" ] || die "--mac-browser isn't set up on this Mac: cd $browser_home && npm ci"
 }
@@ -368,7 +382,7 @@ new() { # claude|pi words...
   mcp_where
   if role_in_box "$role"; then reach_gateway "$role"
   elif [ -n "$asked" ]; then die "no role $role for a box on this Mac (mcp-gateway status)"
-  else role="" && say "no mcp-gateway on this Mac, so no web search or other tools in the box (mcp-gateway setup)"; fi
+  else role="" && say "no mcp-gateway on this Mac, so no web search or other tools in the box$gateway_hint"; fi
   vm_ready
   vm_image_exists "$image" || die "no image yet, or it changed: box image${browsers:+ --browsers}"
   one_at_a_time
@@ -396,15 +410,18 @@ new() { # claude|pi words...
   [ -z "$mac_browser" ] || touch "$folder/browser"
   echo "$kind" > "$folder/agent"
   made=1
-  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" "${mac_browser:+$folder/browser.sock}" 9>&- ||
+  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" "${mac_browser:+$folder/browser.sock}" ||
     die "the VM didn't start$(login_hint "$logins")"
   # An ordinary clone. Its origin is a path that isn't there, whose name says why.
   # shellcheck disable=SC2016
   vm_run "$vm" sh -euc 'git clone -q -b "$1" /in.bundle /work/repo; cd /work/repo
-    git remote set-url origin /no-remote-here/commit-and-Jacob-collects-it
+    git remote set-url origin /no-remote-here/commit-and-it-is-collected
     git config push.autoSetupRemote true # so that a push fails on that, not on having no upstream
-    git config user.name "$3"; git config user.email "$4"; git checkout -q -b "$2"' \
-    sh "$branch" "box/$id" "$(git config user.name || echo box)" "$(git config user.email || echo box@localhost)" || die "the clone in the VM failed"
+    git config user.name "$3"; git config user.email "$4"; git checkout -q -b "$2"
+    for note in "$HOME/.claude/CLAUDE.md" "$HOME/.pi/agent/AGENTS.md"; do
+      [ ! -f "$note" ] || WHO="$5" perl -pi -e "s/\@WHO\@/\$ENV{WHO}/g" "$note"
+    done' \
+    sh "$branch" "box/$id" "$(git config user.name || echo box)" "$(git config user.email || echo box@localhost)" "$(git config user.name || echo "whoever started you")" || die "the clone in the VM failed"
   vm_drop_file "$vm" /in.bundle || true
   [ -z "$socket" ] || vm_socket "$vm" || die "the socket couldn't be put in the VM"
   [ -z "$browsers" ] || tell_browsers || die "the browsers couldn't be set up in the VM"
@@ -603,6 +620,69 @@ images() { # [--browsers]
   [ -n "$made" ] || say "the image is up to date"
 }
 
+setup() {
+  [ $# = 0 ] || die "box setup takes nothing more"
+  [ "$(uname -s) $(uname -m)" = "Darwin arm64" ] || die "boxes need a Mac with Apple silicon"
+  command -v jq >/dev/null || die "box needs jq, which macOS has from version 15 on (or: brew install jq)"
+  command -v git >/dev/null && git --version >/dev/null 2>&1 || die "box needs git: xcode-select --install"
+  vm_install || die "microsandbox wasn't installed"
+  images
+}
+
+# Which logins boxes get here, by the name each has in the store: "what name variable" a line.
+logins_here() {
+  local kind reach logins url model registry registry_login more proxy_root
+  for kind in claude pi; do
+    settings_for "$kind"; printf '%s\n' "$logins" | awk -v kind=$kind 'NR == 1 { print kind, $2, $1 }'
+  done
+  [ -z "$registry_login" ] || echo "npm $registry_login BOX_NPM_LOGIN"
+}
+
+login() { # [claude]
+  local all what name variable rc typed more
+  vm_ready; all="$(logins_here)" || exit 1
+  case "$*" in
+    "")
+      while read -r what name _; do
+        rc=0; vm_login_stored "$name" || rc=$?
+        case $rc in 0) rc=stored ;; 1) rc="not stored" ;; *) rc="can't tell" ;; esac
+        printf '%-6s  %-10s  %s\n' "$what" "$rc" "$name"
+      done <<< "$all"
+      return ;;
+    claude) ;;
+    *) die "box login takes claude, or nothing. Another is stored by its name (box login lists them): $(vm_login_how NAME)" ;;
+  esac
+  read -r _ name variable <<< "$all" # claude's is the first
+  if [ "$variable" = CLAUDE_CODE_OAUTH_TOKEN ]; then
+    say "Claude's login for boxes is a token of its own. In another tab run
+  claude setup-token
+say yes in the browser, and copy the token it prints. It stays in this Mac's store: a box gets a placeholder."
+  else say "$box_settings has Claude in a box use $variable: paste what goes in it"; fi
+  # Nothing is shown from the prompt to the end of a paste. That can be two lines, as a narrow
+  # terminal breaks the token, and the second may wait for its enter: a whole one has 108 characters.
+  echoed=""
+  if [ -t 0 ]; then # echoed isn't local: the trap needs it after this function
+    echoed="$(stty -g)"; trap 'stty "$echoed"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
+    stty -echo; printf 'box: paste it here (nothing is shown), then enter: ' >&2
+  fi
+  IFS= read -r typed || true
+  while IFS= read -r -t 1 more; do typed="$typed$more"; done
+  while [[ $typed == sk-ant-oat* && ${#typed} -lt 100 ]]; do
+    printf '\nbox: that is short for a token. Paste the rest, or enter again if it was all: ' >&2
+    IFS= read -r more && [ -n "$more" ] || break
+    typed="$typed$more"
+  done
+  if [ -n "$echoed" ]; then perl -MPOSIX -e 'tcflush(0, TCIFLUSH)'; stty "$echoed"; trap - EXIT INT TERM HUP; echo >&2; fi
+  typed="$(printf %s "$typed" | tr -d '[:space:]')"
+  [ -n "$typed" ] || die "nothing was given, so nothing is stored"
+  case "$variable $typed" in
+    "CLAUDE_CODE_OAUTH_TOKEN sk-ant-oat"*) ;;
+    "CLAUDE_CODE_OAUTH_TOKEN "*) die "that isn't a token from claude setup-token (they start sk-ant-oat), so nothing is stored" ;;
+  esac
+  printf %s "$typed" | vm_login_store "$name" || die "msb didn't store it"
+  say "stored as $name"
+}
+
 # A function, and `exit` on the line that calls it: bash reads a script as it goes, and
 # this file may be changed (a pull) while a box is open.
 main() {
@@ -616,6 +696,8 @@ main() {
     pull) vm_ready; find_box "${1:-}"; hold; pull ;;
     rm) vm_ready; find_box "${1:-}"; hold; remove ;;
     image) images "$@" ;;
+    setup) setup "$@" ;;
+    login) login "$@" ;;
     *) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "$0"; [ -n "$cmd" ] && exit 2 || exit 0 ;;
   esac
 }

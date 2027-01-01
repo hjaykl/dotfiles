@@ -12,6 +12,7 @@
 .bin/lib/box-reach.sh
 
 # And box itself: what goes into a VM and comes out, its logins, its image, its msb.
+# Programs, and not rules alone: box runs from a folder of its own, so they stay together.
 .bin/box
 .bin/lib/box-browsers.sh
 .bin/lib/box-image.sh

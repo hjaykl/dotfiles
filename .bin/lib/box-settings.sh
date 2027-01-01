@@ -1,5 +1,5 @@
-# Sourced by ~/.bin/box: which model, login, registry and other sites a new box gets.
-# A change here waits for Jacob's own approval (.board/his-paths).
+# Sourced by box: which model, login, registry and other sites a new box gets.
+# A change here waits for the owner's own approval (.board/his-paths).
 #
 # A machine's own are in ~/.config/box/settings.json: a file of that machine, never of
 # this repo, which is public. Without it, the defaults below. Every part is optional:

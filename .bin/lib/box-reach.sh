@@ -1,6 +1,6 @@
 # Sourced by box-msb.sh: how a VM is started, and with that what it may reach and which
 # logins it gets. Which sites and logins those are for a box: box-settings.sh.
-# A change here waits for Jacob's own approval (.board/his-paths), so only that is here.
+# A change here waits for the owner's own approval (.board/his-paths), so only that is here.
 
 # The one definition of what a box may reach and which logins it gets. A login is
 # a name in msb's keychain store: msb swaps it in on the Mac, only on the way to
@@ -31,7 +31,7 @@ vm_create() { # vm image memory sites logins file-to-copy path-inside root socke
   # shellcheck disable=SC2086
   "$MSB" run -q -d -n "$1" --from-snapshot "$2" -c 4 -m "$3" --root-disk 20G \
     --net-default deny --net-rule "$rules" --tls-intercept $ports ${8:+--tls-upstream-ca-cert "$8"} ${9:+--vsock "$9:5000"} ${10:+-e "${10}"} ${11:+--vsock "${11}:5001"} \
-    --secret-conf "$conf" --log-level debug --copy-file "$6:$7" -- sleep infinity >/dev/null </dev/null &
+    --secret-conf "$conf" --log-level debug --copy-file "$6:$7" -- sleep infinity >/dev/null </dev/null 9>&- &
   vm_creating=$!
   set +m
   wait "$vm_creating" || rc=$?

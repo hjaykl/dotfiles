@@ -1,9 +1,15 @@
-# Sourced by ~/.bin/box and ~/.bin/mcp-gateway, which set `lib`: every call to microsandbox
+# Sourced by box (and mcp-gateway, where there is one), which set `lib`: every call to microsandbox
 # (msb) is here and in box-reach.sh, so that another VM tool could take its place. `vm` is a VM's name; commands run in it as `node`.
 #
-# msb is pinned (install.sh). Its keychain entries can be read by that exact build
-# only: after a new msb, each login has to be stored again.
-MSB="${BOX_MSB:-$HOME/.microsandbox/bin/msb}"
+# msb is pinned, with its checksum, as it is beta. Its keychain entries can be read by that
+# exact build only: after a new msb, each login has to be stored again. Its own installer isn't
+# used: it takes the newest and edits .zshrc.
+MSB_VERSION=0.8.7
+MSB_SHA256=1956b5435c507b37953a03042d4ef9b82a9874a7016432a893552cd927f8a37f
+# MSB_HOME is msb's own variable: its VMs and images are in there, and msb itself. Its logins
+# aren't: they are in the keychain, one for all such folders, unless MSB_SECRET_STORE=file.
+msb_home="${MSB_HOME:-$HOME/.microsandbox}"
+MSB="${BOX_MSB:-$msb_home/bin/msb}"
 
 VM_MAC=host.microsandbox.internal # this Mac's name in a VM
 
@@ -11,7 +17,28 @@ VM_MAC=host.microsandbox.internal # this Mac's name in a VM
 # shellcheck source=box-reach.sh
 . "$lib/box-reach.sh"
 
-vm_ready() { [ -x "$MSB" ] || die "no msb at $MSB: run ~/.dotfiles/install.sh"; }
+vm_ready() { [ -x "$MSB" ] || die "no msb at $MSB: run box setup"; }
+
+# Puts the pinned msb in its folder, unless it is there. A new file each time, not written
+# over the old one, which a VM may be running from.
+vm_install() {
+  local was tmp rc=0
+  [ -z "${BOX_MSB:-}" ] || return 0 # one of the caller's own
+  was="$("$MSB" --version 2>/dev/null)" || was=""
+  [ "$was" != "msb $MSB_VERSION" ] || { say "microsandbox $MSB_VERSION is there"; return 0; }
+  say "installing microsandbox $MSB_VERSION in $msb_home"
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/box-msb.XXXXXX")" || return 1
+  { curl -fsSL -o "$tmp/msb.tar.gz" "https://github.com/superradcompany/microsandbox/releases/download/v$MSB_VERSION/microsandbox-darwin-aarch64.tar.gz" &&
+    { echo "$MSB_SHA256  $tmp/msb.tar.gz" | shasum -a 256 -c - >/dev/null 2>&1 || { say "the download isn't the one that is pinned, so it isn't used"; false; }; } &&
+    tar -xzf "$tmp/msb.tar.gz" -C "$tmp" &&
+    (umask 077; mkdir -p "$msb_home/bin" "$msb_home/lib") &&
+    install -m 755 "$tmp"/libkrunfw.*.dylib "$msb_home/lib/" &&
+    (cd "$tmp" && ln -sfn libkrunfw.*.dylib "$msb_home/lib/libkrunfw.dylib") &&
+    install -m 755 "$tmp/msb" "$msb_home/bin/msb"; } || rc=1
+  rm -rf "$tmp"
+  [ $rc = 0 ] || return 1
+  [ -z "$was" ] || say "it was $was, whose logins this one can't read: store each again (box login)"
+}
 
 # Prints the state of every VM, "name state" a line, the state in lower case.
 vm_list() { "$MSB" ls --format json | jq -r '.[] | "\(.name) \(.status | ascii_downcase)"'; }
@@ -27,8 +54,24 @@ vm_image_pull() { "$MSB" pull -q ${2:+--ca-certs "$2"} "$1" >/dev/null; } # imag
 vm_login_store() { "$MSB" secret set --value-stdin "$1" >/dev/null; } # name; the login on stdin
 # How to store a login, for a message.
 vm_login_how() { printf '%s secret set %s' "$MSB" "$1"; }
+# Whether there is a login of this name: 0 yes, 1 no, else unknown. It asks the keychain for
+# the entry and never for what is in it (no -w, no -g), so macOS has nothing to ask either.
+vm_login_stored() { # name
+  local how mode dir rc=0
+  how="$("$MSB" secret status --format json 2>/dev/null)" || return 2
+  mode="$(jq -r .mode <<< "$how")" || return 2
+  case "$mode" in
+    keyring) security find-generic-password -s dev.microsandbox.secret -a "$1" >/dev/null 2>&1 || rc=$?
+      case $rc in 0) ;; 44) return 1 ;; *) return 2 ;; esac ;; # 44: no such entry
+    file) dir="$(jq -r .file_dir <<< "$how")"; [ -f "$dir/user/$(printf %s "$1" | shasum -a 256 | cut -d' ' -f1)" ] ;;
+    *) return 2 ;;
+  esac
+}
 
-vm_start() { "$MSB" start -q "$1" >/dev/null; }
+# 9>&-: what goes on running after this must not hold the box's lock (box: lock). Here, on msb
+# itself, and not on a call of vm_start: for a function, macOS's bash 3.2 keeps a copy of 9 as
+# 10, which msb would then have. vm_create has the same.
+vm_start() { "$MSB" start -q "$1" >/dev/null 9>&-; }
 vm_stop() { "$MSB" stop -q "$1" >/dev/null; }
 vm_kill() { "$MSB" rm -q -f "$1" >/dev/null; } # stops and deletes it, whatever runs in it
 vm_delete() { "$MSB" rm -q "$1" >/dev/null; }
@@ -67,10 +110,10 @@ vm_attached() { pgrep -f " exec -[t] .* $1 -- " >/dev/null; }
 
 # What it was refused, one a line: a site's name, or "name at address:port" when it
 # went to an address itself, where the name is only what it claimed. 0.8.7 logs no
-# other port of a bare address (the mini's 22, say). When a release has
+# other port of a bare address (another machine's 22, say). When a release has
 # `--record-events network` and `msb events`, use those here.
 vm_blocked() { # vm
-  cat "${MSB_HOME:-$HOME/.microsandbox}/sandboxes/$1/logs"/runtime.log* 2>/dev/null |
+  cat "$msb_home/sandboxes/$1/logs"/runtime.log* 2>/dev/null |
     sed -nE 's/.*DNS query denied.* domain=([^ ]+).*/\1/p; s/.*TLS egress denied.* sni=([^ ]+) dst=([^ ]+).*/\1 at \2/p' | sort -u
 }
 

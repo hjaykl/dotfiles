@@ -4,7 +4,7 @@
 [ "$(uname -s)" = Linux ] || { echo "box-browsers.sh: only for the VM of box image" >&2; return 1 2>/dev/null || exit 1; }
 set -euo pipefail
 # The one place that names the browsers' version: box reads this line too. Each Playwright
-# looks for its own builds of them, so it has to be the one Jacob's projects have.
+# looks for its own builds of them, so it has to be the one your projects have.
 playwright=1.66.1
 
 # Playwright prints this folder when it doesn't find its browser, so its name says why.

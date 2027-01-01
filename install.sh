@@ -119,47 +119,32 @@ if ! "$CLAUDE_BIN" mcp get gitea >/dev/null 2>&1; then
   fi
 fi
 
-# --- microsandbox (msb: the small VMs `box` runs agents in) ---
-# Pinned, with its checksum here: it is beta, and its keychain entries can be read by
-# the exact build that wrote them. After changing the pin, store each login again:
-#   ~/.microsandbox/bin/msb secret set box/claude       (a token from `claude setup-token`)
-#   ~/.microsandbox/bin/msb secret set box/ai-gateway   (pi's key)
-# and run `box image`. Its own installer isn't used: it takes the newest and edits .zshrc.
-MSB_VERSION=0.8.7
-MSB_SHA256=1956b5435c507b37953a03042d4ef9b82a9874a7016432a893552cd927f8a37f
-if [ "$(uname -m)" = arm64 ] && [ "$("$HOME/.microsandbox/bin/msb" --version 2>/dev/null)" != "msb $MSB_VERSION" ]; then
-  echo "==> Installing microsandbox $MSB_VERSION..."
-  msb_tmp="$(mktemp -d)"
-  curl -fsSL -o "$msb_tmp/msb.tar.gz" \
-    "https://github.com/superradcompany/microsandbox/releases/download/v$MSB_VERSION/microsandbox-darwin-aarch64.tar.gz"
-  echo "$MSB_SHA256  $msb_tmp/msb.tar.gz" | shasum -a 256 -c - >/dev/null
-  tar -xzf "$msb_tmp/msb.tar.gz" -C "$msb_tmp"
-  (umask 077; mkdir -p "$HOME/.microsandbox/bin" "$HOME/.microsandbox/lib")
-  install -m 755 "$msb_tmp/msb" "$HOME/.microsandbox/bin/msb"
-  install -m 755 "$msb_tmp"/libkrunfw.*.dylib "$HOME/.microsandbox/lib/"
-  (cd "$HOME/.microsandbox/lib" && ln -sfn libkrunfw.*.dylib libkrunfw.dylib)
-  rm -rf "$msb_tmp"
-fi
+# --- Boxes (box: coding agents in small VMs), only on a Mac that has asked for them ---
+# They bring a beta VM tool, a browser and a gateway that starts at each login, so a Mac says so
+# itself, once, outside this repo:
+#   mkdir -p ~/.config/box && touch ~/.config/box/wanted
+# Without that file nothing below is installed or started, and what is there is left as it is.
+if [ "$(uname -m)" = arm64 ] && [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/box/wanted" ]; then
+  # microsandbox, pinned in .bin/lib/box-msb.sh, and the image. Then the logins: `box login`.
+  echo "==> Setting up boxes..."
+  "$DOTFILES_DIR/.bin/box" setup || echo "==> Boxes aren't ready yet (see above): box setup"
 
-# --- The browser for boxes (box --mac-browser: this Mac's graphics card, for a box) ---
-# Its packages, its supervisor (cc, from Apple's command line tools) and the headless
-# browser that goes with its Playwright. box-browser/README.md says what it is.
-if [ "$(uname -m)" = arm64 ]; then
+  # The browser for boxes (box --mac-browser: this Mac's graphics card, for a box). Its
+  # packages, its supervisor (cc, from Apple's command line tools) and the headless browser
+  # that goes with its Playwright. box-browser/README.md says what it is.
   echo "==> Installing the browser for boxes..."
   (cd "$DOTFILES_DIR/box-browser" && npm ci --no-audit --no-fund)
-fi
 
-# --- agentgateway (mcp-gateway: one address for every agent's MCP tools) ---
-# On a Mac that uses a gateway elsewhere ("gateway" in ~/.config/mcp-gateway/local.json)
-# the setup only makes this Mac's keys and tells the agents; it needs no search key.
-# Linux's program, as it runs in a small VM of msb's. Pinned, with its checksum here. The
-# setup makes a key for each role, starts it at each login and adds it to Claude Code and
-# pi as "tools". It needs the search server's key once, and says so until it has it:
-#   printenv KAGI_API_KEY | tr -d '\n' | ~/.microsandbox/bin/msb secret set --value-stdin mcp/kagi
-# After a new msb, that again, and `rm ~/.local/state/mcp-gateway/hashes` for new role keys.
-# shellcheck source=.bin/lib/mcp-gateway-env.sh
-. "$DOTFILES_DIR/.bin/lib/mcp-gateway-env.sh" # its version and checksum
-if [ "$(uname -m)" = arm64 ]; then
+  # agentgateway (mcp-gateway: one address for every agent's MCP tools).
+  # On a Mac that uses a gateway elsewhere ("gateway" in ~/.config/mcp-gateway/local.json)
+  # the setup only makes this Mac's keys and tells the agents; it needs no search key.
+  # Linux's program, as it runs in a small VM of msb's. Pinned, with its checksum here. The
+  # setup makes a key for each role, starts it at each login and adds it to Claude Code and
+  # pi as "tools". It needs the search server's key once, and says so until it has it:
+  #   printenv KAGI_API_KEY | tr -d '\n' | ~/.microsandbox/bin/msb secret set --value-stdin mcp/kagi
+  # After a new msb, that again, and `rm ~/.local/state/mcp-gateway/hashes` for new role keys.
+  # shellcheck source=.bin/lib/mcp-gateway-env.sh
+  . "$DOTFILES_DIR/.bin/lib/mcp-gateway-env.sh" # its version and checksum
   agw="$HOME/.local/share/mcp-gateway/agentgateway"
   if ! echo "$AGENTGATEWAY_SHA256  $agw" | shasum -a 256 -c - >/dev/null 2>&1; then
     echo "==> Installing agentgateway $AGENTGATEWAY_VERSION..."
@@ -171,6 +156,8 @@ if [ "$(uname -m)" = arm64 ]; then
     mv "$agw.new" "$agw"
   fi
   "$HOME/.bin/mcp-gateway" setup || echo "==> mcp-gateway isn't running yet (see above)."
+else
+  echo "==> No boxes: this Mac hasn't asked for them (mkdir -p ~/.config/box && touch ~/.config/box/wanted, and run this again)."
 fi
 
 # --- Folder trust for coding agents (.config/agents/trusted-roots) ---

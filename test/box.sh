@@ -6,16 +6,17 @@
 # changes no checked-out file, and that `box rm` keeps the VM whenever a save
 # fails or work is uncommitted. A real VM is not started.
 #
-# test/box.sh [GROUP]: the groups run at once, each in a temporary HOME of its own.
+# test/box.sh [GROUP]: the groups run at once, each in a temporary HOME of its own. box runs in
+# the bash this runs in: `/bin/bash test/box.sh` is macOS's 3.2, `bash test/box.sh` the one on the PATH.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-groups="in gateway settings refused out back limits browsers run program overlap rm keeps-work keeps-saves keeps-short"
+groups="in gateway settings refused out back limits browsers run program overlap rm keeps-work keeps-saves keeps-short lock alone setup login"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; trap 'rm -rf "$logs"' EXIT; pids=""; failed=0
-  for g in $groups; do "$0" "$g" > "$logs/$g" 2>&1 & pids="$pids $!"; done
+  for g in $groups; do "$BASH" "$0" "$g" > "$logs/$g" 2>&1 & pids="$pids $!"; done
   for p in $pids; do wait "$p" || failed=1; done
   for g in $groups; do cat "$logs/$g"; done
-  [ $failed = 0 ] && echo "all passed" || { echo "some failed"; exit 1; }
+  [ $failed = 0 ] && echo "all passed, in bash $BASH_VERSION" || { echo "some failed"; exit 1; }
   exit
 fi
 group="$1"
@@ -25,10 +26,10 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd -P)"
 export HOME="$tmp/home" FAKE="$tmp/fake" BOX_MSB="$tmp/bin/msb"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$tmp/gitconfig"
-unset XDG_CONFIG_HOME XDG_STATE_HOME GIT_DIR GIT_WORK_TREE REX_BLOCK
+unset XDG_CONFIG_HOME XDG_STATE_HOME BOX_HOME MSB_HOME MSB_SECRET_STORE GIT_DIR GIT_WORK_TREE REX_BLOCK
 token="sk-ant-oat-THIS-IS-THE-TOKEN"
 export OSC7577_TOKEN=rex-token-stays-out
-mkdir -p "$HOME" "$FAKE" "$tmp/bin"
+mkdir -p "$HOME" "$FAKE" "$tmp/bin"; ln -s "$BASH" "$tmp/bin/bash" # what box's first line finds
 git config --file "$GIT_CONFIG_GLOBAL" user.name "Test Person"
 git config --file "$GIT_CONFIG_GLOBAL" user.email test@example.invalid
 git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
@@ -50,17 +51,23 @@ guest() { # name words...: run them with the guest's paths inside its folder
   done
   (cd "$r" && HOME="$r/home/node" "${out[@]}")
 }
+linger() { [ ! -e "$FAKE/linger" ] || { sleep 20 </dev/null >/dev/null 2>&1 & echo $! > "$FAKE/linger"; }; } # as a VM's own process does
 case "$1" in
+  --version) echo "msb $(cat "$FAKE/version" 2>/dev/null)" ;;
+  secret) case "$2" in
+    set) mkdir -p "$FAKE/store"; cat > "$FAKE/store/$(printf %s "$4" | tr / _)" ;;
+    status) cat "$FAKE/store-status" 2>/dev/null || echo '{"mode":"keyring"}' ;; esac ;;
   run)
-    shift; name="" copy="" conf=""
+    linger; shift; name="" copy="" conf=""
     while [ $# -gt 0 ] && [ "$1" != -- ]; do case "$1" in
       -n) name="$2"; shift ;; --copy-file) copy="$2"; shift ;; --secret-conf) conf="$2"; shift ;; esac; shift; done
     mkdir -p "$vm/$name/root/work" "$vm/$name/root/home/node" "$vm/$name/logs"
+    [ ! -d "$FAKE/image-home" ] || cp -R "$FAKE/image-home/." "$vm/$name/root/home/node/"
     [ -z "$conf" ] || cp "$conf" "$FAKE/secret-conf"
     echo Running > "$vm/$name/state"
     while [ -e "$FAKE/hold-run" ]; do sleep 0.05; done
     [ -z "$copy" ] || cp "${copy%%:*}" "$vm/$name/root${copy#*:}" ;;
-  start) sleep 0.1; [ -d "$vm/${!#}" ] || exit 1; echo Running > "$vm/${!#}/state" ;;
+  start) linger; sleep 0.1; [ -d "$vm/${!#}" ] || exit 1; echo Running > "$vm/${!#}/state" ;;
   stop) echo Stopped > "$vm/${!#}/state" ;;
   rm) rm -rf "${vm:?}/${!#}" ;;
   ls) for d in "$vm"/*/; do [ ! -d "$d" ] || printf '{"name":"%s","status":"%s"}\n' "$(basename "$d")" "$(cat "$d/state")"; done | jq -s . ;;
@@ -546,11 +553,111 @@ has "  for that reason" "$out" "couldn't tell whether an agent"
 : > "$FAKE/pgrep"; echo "0 echo yes" > "$FAKE/short"; keeps "rm keeps it: it can't tell whether there is a conversation"
 has "  for that reason" "$out" "couldn't look for its conversation"
 ;;
+lock) # --- What goes on running after msb doesn't hold the box's lock (macOS's bash 3.2 gave it that)
+free() { # the lock can be had, though what msb left is still there
+  kill -0 "$(cat "$FAKE/linger")" 2>/dev/null || { echo "held until that ended, or nothing was left"; return; }
+  perl -e 'use Fcntl ":flock"; open F, ">>", shift or exit 2; exit !flock F, LOCK_EX | LOCK_NB' "$HOME/.local/state/box/$id/lock" && echo free || echo held
+  kill "$(cat "$FAKE/linger")"
+}
+fresh; touch "$FAKE/linger"; new_box claude hi; is "after a box is made" "$rc $(free)" "0 free"
+run --resume "$id" on; is "after one is started again" "$rc $(free)" "0 free"
+run conversation "$id" >/dev/null; is "after one is started to be read" "$(free)" free
+;;
+alone) # --- In a folder that holds only box and lib/box-*.sh
+fresh; mkdir -p "$tmp/alone/lib"; cp "$root/.bin/box" "$tmp/alone/"; cp "$root"/.bin/lib/box-*.sh "$tmp/alone/lib/"; box="$tmp/alone/box"
+mkdir -p "$FAKE/image-home/.claude" "$FAKE/image-home/.pi/agent"
+sed -n "/CLAUDE.md <<'NOTE'/,/^NOTE/p" "$root/.bin/lib/box-image.sh" | sed '1d;$d' | tee "$FAKE/image-home/.claude/CLAUDE.md" > "$FAKE/image-home/.pi/agent/AGENTS.md"
+new_box claude hi; is "an agent works" "$rc $(grep -c hi "$FAKE/agent")" "0 1"
+is "it says once that there are no web tools, and names no command that isn't there" "$(grep -c 'no mcp-gateway on this Mac' <<< "$out") $(grep -c 'mcp-gateway setup' <<< "$out")" "1 0"
+is "the note has the name of whoever made the box" "$(grep -c 'Test Person' "$g/home/node/.claude/CLAUDE.md") $(grep -c 'Test Person' "$g/home/node/.pi/agent/AGENTS.md") $(grep -c '@WHO@' "$g/home/node/.claude/CLAUDE.md")" "2 2 0"
+run run -- cat a.txt; is "so does a command" "$rc $(grep -v '^box:' <<< "$out" | xargs)" "0 one two"
+run run --mac-browser -- true; is "--mac-browser says what is missing" "$rc $(grep -c "isn't beside this box" <<< "$out")" "125 1"
+git config --file "$GIT_CONFIG_GLOBAL" user.name 'A/B $HOME & "C"'; fresh; new_box claude hi
+has "an odd name goes in as it is" "$(cat "$g/home/node/.claude/CLAUDE.md")" 'made by A/B $HOME & "C", with'
+git config --file "$GIT_CONFIG_GLOBAL" --unset user.name; fresh; new_box claude hi
+has "with no name in git there is still a sentence" "$(cat "$g/home/node/.claude/CLAUDE.md")" "commit: whoever started you collects your commits"
+is "nothing a stranger reads names anyone, or the dotfiles" "$(grep -niE "jacob|dotfiles" "$tmp/alone/box" "$tmp"/alone/lib/*; git -C "$w" remote get-url origin | grep -i jacob)" ""
+fresh; export BOX_HOME="$tmp/my boxes"; run claude hi
+is "BOX_HOME is where the boxes are" "$rc $(ls "$BOX_HOME" | wc -l | tr -d ' ') $(ls "$HOME/.local/state/box" 2>/dev/null)" "0 1 "
+run ls; has "  for ls too" "$out" "claude"
+BOX_HOME=boxes; run ls; is "  and has to be a whole path" "$rc" 1; unset BOX_HOME
+;;
+setup) # --- box setup: the pinned msb and no other, then the image
+mkdir -p "$tmp/alone/lib" "$tmp/pack" "$tmp/web"; cp "$root/.bin/box" "$tmp/alone/"; cp "$root"/.bin/lib/box-*.sh "$tmp/alone/lib/"; box="$tmp/alone/box"
+pin="$(sed -n 's/^MSB_VERSION=//p' "$root/.bin/lib/box-msb.sh")"; echo "$pin" > "$FAKE/version"
+cp "$tmp/bin/msb" "$tmp/pack/msb"; echo lib > "$tmp/pack/libkrunfw.9.dylib"; tar -czf "$tmp/web/msb.tar.gz" -C "$tmp/pack" msb libkrunfw.9.dylib
+cat > "$tmp/bin/curl" <<'S'
+#!/bin/sh
+echo "$*" >> "$FAKE/curl"
+while [ $# -gt 1 ]; do [ "$1" != -o ] || out="$2"; shift; done
+cp "$FAKE/../web/msb.tar.gz" "$out"
+S
+chmod +x "$tmp/bin/curl"; : > "$FAKE/curl"; unset BOX_MSB; export MSB_HOME="$tmp/m"
+fresh; echo "snap ls box-image" > "$FAKE/fail"; run setup
+is "a download that isn't the pinned one is refused" "$rc $(grep -c "isn't the one that is pinned" <<< "$out") $(ls "$MSB_HOME" 2>/dev/null)" "1 1 "
+sed -i '' "s/^MSB_SHA256=.*/MSB_SHA256=$(shasum -a 256 < "$tmp/web/msb.tar.gz" | cut -d' ' -f1)/" "$tmp/alone/lib/box-msb.sh"
+: > "$FAKE/curl"; run setup
+is "where there is none it is installed, in MSB_HOME, and the image made" "$rc $(cd "$MSB_HOME" && ls bin lib | xargs) $(grep -c '^<snap><create>' "$FAKE/calls")" "0 bin: msb lib: libkrunfw.9.dylib libkrunfw.dylib 1"
+is "  from that version's release" "$(grep -c "/v$pin/" "$FAKE/curl")" 1
+is "  its library is found by its plain name" "$(cat "$MSB_HOME/lib/libkrunfw.dylib")" lib
+is "  and nothing goes in the home" "$(ls -A "$HOME" | xargs)" ""
+: > "$FAKE/curl"; : > "$FAKE/fail"; : > "$FAKE/calls"; run setup
+is "again, it downloads and makes nothing" "$rc $(wc -l < "$FAKE/curl" | tr -d ' ') $(grep -cE '^<(run|snap><create)>' "$FAKE/calls")" "0 0 0"
+echo 0.0.1 > "$FAKE/version"; run setup
+is "another version is replaced, and the logins are spoken of" "$rc $(wc -l < "$FAKE/curl" | tr -d ' ') $(grep -c 'store each again' <<< "$out")" "0 1 1"
+run setup now; is "another word is refused" "$rc" 1
+rm "$MSB_HOME/bin/msb"; run claude hi; has "without msb, a box says what to run" "$out" "run box setup"
+;;
+login) # --- box login
+printf '#!/bin/sh\necho "$@" >> "$FAKE/security"\nfor a; do last="$a"; done; [ -e "$FAKE/store/$(printf %%s "$last" | tr / _)" ] || exit 44\n' > "$tmp/bin/security"; chmod +x "$tmp/bin/security"; : > "$FAKE/security"
+given="sk-ant-oat01-$(printf 'x%.0s' $(seq 95))"; stored() { cat "$FAKE/store/$1" 2>/dev/null; }
+give() { out="$(printf "$1" | "$box" login claude 2>&1)"; rc=$?; printf '%s\n' "$out" >> "$tmp/all-output"; }
+fresh; run login; is "none yet" "$rc $(tr -s ' ' <<< "$out" | tr '\n' ';')" "0 claude not stored box/claude;pi not stored box/ai-gateway;"
+give "$given\n"; is "a token is stored under box's name for it" "$rc $(stored box_claude)" "0 $given"
+has "  it says how to get one" "$out" "claude setup-token"
+is "  and never shows it, nor puts it in an argument" "$(grep -cF "$given" <<< "$out") $(grep -cF "$given" "$FAKE/calls")" "0 0"
+run login; has "then it is listed" "$(tr -s ' ' <<< "$out")" "claude stored box/claude"
+is "  for which nobody asks what is in it" "$(grep -cE -- '(^| )-[gw]( |$)' "$FAKE/security") $(grep -cF "$given" <<< "$out")" "0 0"
+rm -rf "$FAKE/store"; give "${given:0:60}\n${given:60}\n"; is "one that a terminal broke in two is put together" "$rc $(stored box_claude)" "0 $given"
+rm -rf "$FAKE/store"; for w in "" "\n" "sk-ant-api03-another-kind\n" "hello\n"; do give "$w"; is "refused, and nothing is stored: '$w'" "$rc $(stored box_claude)" "1 "; done
+cat > "$tmp/type.py" <<'P'
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0: os.execv(sys.argv[1], [sys.argv[1], "login", "claude"])
+seen = b""
+def read(until, most=10):
+    global seen
+    end = time.time() + most
+    while time.time() < end and until not in seen:
+        if select.select([fd], [], [], 0.1)[0]:
+            try: seen += os.read(fd, 9999)
+            except OSError: return
+read(b"then enter: ")
+os.write(fd, sys.argv[2].encode() + b"\n"); read(b"Paste the rest", 4)
+if sys.argv[3]: os.write(fd, sys.argv[3].encode() + b"\n")
+read(b"no such words", 5); print(seen.decode()); sys.exit(os.waitpid(pid, 0)[1] >> 8)
+P
+out="$(python3 "$tmp/type.py" "$box" "${given:0:60}" "${given:60}")"; rc=$?
+is "typed in a terminal, its second half after a while" "$rc $(stored box_claude)" "0 $given"
+is "  nothing of it is shown" "$(grep -c xxxx <<< "$out") $(grep -c 'nothing is shown' <<< "$out")" "0 1"
+settings <<'S'
+{ "claude": { "address": "https://models.example.com", "variable": "ANTHROPIC_API_KEY", "headers": ["x-api-key"], "login": "box/claude-two" },
+  "registry": { "address": "https://npm.example.com/team", "login": "box/npm" } }
+S
+give "any-key\n"; is "a Mac with a login of its own stores that one" "$rc $(stored box_claude-two) $(grep -c setup-token <<< "$out")" "0 any-key 0"
+run login; is "  and lists those it uses" "$(tr -s ' ' <<< "$out" | tr '\n' ';')" "claude stored box/claude-two;pi not stored box/ai-gateway;npm not stored box/npm;"
+rm "$HOME/.config/box/settings.json"; echo "{\"mode\":\"file\",\"file_dir\":\"$FAKE/files\"}" > "$FAKE/store-status"; mkdir -p "$FAKE/files/user"
+touch "$FAKE/files/user/$(printf box/claude | shasum -a 256 | cut -d' ' -f1)"; run login
+is "a store in files is read by its names" "$(tr -s ' ' <<< "$out" | tr '\n' ';')" "claude stored box/claude;pi not stored box/ai-gateway;"
+echo '{}' > "$FAKE/store-status"; run login; has "and one it doesn't know isn't guessed at" "$out" "can't tell"
+run login pi; has "another is stored by msb" "$rc $out" "secret set NAME"
+;;
 esac
 
 # --- The token --------------------------------------------------------------
 cat "$FAKE"/calls "$FAKE/secret-conf" "$tmp/all-output" > "$tmp/seen" 2>/dev/null; find "$HOME/.local/state/box" -type f -exec cat {} + >> "$tmp/seen" 2>/dev/null
 is "$group: no token in any argument, output or saved file" "$(grep -ac -e "$token" -e "$OSC7577_TOKEN" "$tmp/seen")" 0
-is "box never reads the keychain" "$(cat "$box" "$root"/.bin/lib/box-*.sh | grep -cE 'security (find-(generic|internet)|dump)|secret (get|show)')" 0
+# It may ask whether an entry is there (vm_login_stored), and not for what is in it.
+is "box never reads a login from the keychain" "$(cat "$box" "$root"/.bin/lib/box-*.sh | grep -v '^ *#' | grep -E 'security |secret (get|show)' | grep -vcE 'security find-generic-password -s dev.microsandbox.secret -a "\$1" >/dev/null 2>&1')" 0
 
 [ $fails = 0 ] || { echo "$group: $fails failed"; exit 1; }

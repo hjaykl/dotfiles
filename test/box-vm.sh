@@ -5,9 +5,10 @@
 # and socket are in a temporary folder. The one agent it starts has the made-up login and an
 # echo server for its model, so no model is paid for.
 #
-# test/box-vm.sh [GROUP]: the groups run at once, but one by one on a Mac with 16 GB.
+# test/box-vm.sh [GROUP]: the groups run at once, but one by one on a Mac with 16 GB. box runs in the
+# bash this runs in, as in test/box.sh. With MSB_HOME set, all is in that microsandbox's folder.
 set -uo pipefail
-root="$(cd "$(dirname "$0")/.." && pwd)" msb="$HOME/.microsandbox/bin/msb"
+root="$(cd "$(dirname "$0")/.." && pwd)" msb="${MSB_HOME:-$HOME/.microsandbox}/bin/msb"
 groups="command browsers login socket interrupted making killed"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; pids=""; failed=0
@@ -16,7 +17,7 @@ if [ $# -eq 0 ]; then
   "$msb" secret set --value-stdin box/test-npm < "$logs/made-up" >/dev/null || { echo "couldn't store the made-up login"; exit 1; }
   export BOX_TEST_LOGIN="$logs/made-up"
   for g in $groups; do
-    "$0" "$g" > "$logs/$g" 2>&1 & pids="$pids $!"
+    "$BASH" "$0" "$g" > "$logs/$g" 2>&1 & pids="$pids $!"
     [ "$(sysctl -n hw.memsize)" -gt 17179869184 ] || wait $!
   done
   for p in $pids; do wait "$p" || failed=1; done
@@ -28,7 +29,7 @@ group="$1" box="$root/.bin/box" fails=0
 tmp="$(cd "$(mktemp -d /tmp/box-vm.XXXXXX)" && pwd -P)"; servers="" # short: a socket's path has 104 bytes
 trap '[ -z "$servers" ] || kill $servers 2>/dev/null; rm -rf "$tmp"' EXIT
 export XDG_STATE_HOME="$tmp/state" XDG_CONFIG_HOME="$tmp/config" TMPDIR="$tmp"
-unset GIT_DIR GIT_WORK_TREE; mkdir -p "$tmp/config/box"
+unset GIT_DIR GIT_WORK_TREE BOX_HOME; mkdir -p "$tmp/config/box" "$tmp/bin"; ln -s "$BASH" "$tmp/bin/bash"; export PATH="$tmp/bin:$PATH"
 repo="$tmp/repo"; git init -q "$repo"; cd "$repo" || exit 1
 git config user.name Test; git config user.email test@example.invalid
 echo one > a.txt; git add .; git commit -qm one; first="$(git rev-parse HEAD)"
