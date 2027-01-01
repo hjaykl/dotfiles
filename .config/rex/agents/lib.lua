@@ -31,9 +31,9 @@ local HOME = os.getenv("HOME") or ""
 local RUNTIME = os.getenv("XDG_RUNTIME_DIR") or "/tmp"
 
 M.TERMINAL = TERMINAL
-M.KNOWN = { claude = true, pi = true, codex = true, opencode = true }
+M.KNOWN = { claude = true, pi = true, codex = true, opencode = true, fx = true }
 -- Status apps (OSC 7501 app=) to agent names.
-local APP_AGENT = { ["claude-code"] = "claude", pi = "pi", codex = "codex", opencode = "opencode" }
+local APP_AGENT = { ["claude-code"] = "claude", pi = "pi", codex = "codex", opencode = "opencode", fx = "fx" }
 -- Most urgent first; unknown states count as idle (as the protocol says).
 M.URGENCY = { blocked = 5, error = 4, done = 3, working = 2, idle = 1 }
 function M.urgency(state) return M.URGENCY[state] or 0 end
@@ -646,7 +646,7 @@ function M.spawn_command(agent, o)
   local parts = { agent }
   if o.model then parts[#parts + 1] = "--model " .. M.shell_quote(o.model) end
   if o.effort then
-    if agent == "claude" then parts[#parts + 1] = "--effort " .. M.shell_quote(o.effort)
+    if agent == "claude" or agent == "fx" then parts[#parts + 1] = "--effort " .. M.shell_quote(o.effort)
     elseif agent == "pi" then parts[#parts + 1] = "--thinking " .. M.shell_quote(o.effort) end
   end
   local file = o.prompt_file

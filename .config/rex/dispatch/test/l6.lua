@@ -91,6 +91,21 @@ check("sent", fx.unsent(screen(""), "go on"), false)
 check("a long one", fx.unsent(screen("[Pasted text #1, 3 lines]"), "a\nb\nc"), true)
 check("another long one", fx.unsent(screen("[Pasted text #1, 4 lines]"), "a\nb\nc"), false)
 
+-- A message taller than the box, which scrolls: an arrow right after the first line's bar, then its end.
+local function scrolled(...) return (screen("\r\n┃ " .. table.concat({ ... }, "\r\n┃ ")):gsub("┃\27%[0m \r\n┃ ", "┃↑\27[0m", 1)) end
+local LIST = "- no 1\n- no 2\n\n- no 3\n- no 4"
+check("the arrow is where fx has it", scrolled("- no 3", "- no 4"):find("┃↑\27[0m- no 3\r\n┃ - no 4", 1, true) ~= nil, true)
+check("scrolled: unsent", fx.unsent(scrolled("- no 3", "- no 4"), LIST), true)
+check("scrolled, a blank line first: the arrow is alone", fx.unsent(scrolled("", "- no 3", "- no 4"), LIST), true)
+check("scrolled, in the middle of a line", fx.unsent(scrolled("o 2", "", "- no 3", "- no 4"), LIST), true)
+local LONG = ("a finding of some length, "):rep(30)
+check("scrolled, a long one", fx.unsent(scrolled(LONG:sub(-400, -201), LONG:sub(-200)), LONG), true)
+check("scrolled, and more typed after it", fx.unsent(scrolled("- no 3", "- no 4 and"), LIST), false)
+check("scrolled, and another text", fx.unsent(scrolled("- no 8", "- no 9"), LIST), false)
+check("scrolled, something in front of the whole", fx.unsent(scrolled("- no 3", "- no 4"), "- no 3\n- no 4"), false)
+check("the end of it, not scrolled, is someone's own", fx.unsent(screen("- no 4"), LIST), false)
+check("scrolled, blank lines only: still a draft", fx.draft(scrolled("", "")) ~= "", true)
+
 -- A command, under its menu, and after.
 local RULE = ("─"):rep(40)
 local MENU = "┃ hi\r\n\r\n  Hello.\r\n\r\n┃ /compact\r\n" .. RULE .. "\r\ncommands\r\n  /compact      summarize\r\n" .. RULE .. "\r\n↑↓ navigate     enter use\r\n"

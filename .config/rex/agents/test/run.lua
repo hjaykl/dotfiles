@@ -98,6 +98,7 @@ check("message: ! to pi, which trims", lib.as_message("pi", "\n!important: x"), 
 -- Spawn commands.
 check("spawn claude", lib.spawn_command("claude", { model = "opus", effort = "high" }), "claude --model 'opus' --effort 'high'")
 check("spawn pi effort", lib.spawn_command("pi", { effort = "high" }), "pi --thinking 'high'")
+check("spawn fx", lib.spawn_command("fx", { model = "m", effort = "high" }), "fx --model 'm' --effort 'high'")
 check("spawn prompt_file", lib.spawn_command("pi", { prompt_file = "/tmp/a b" }), "pi \"$(cat '/tmp/a b')\"")
 check("quote", lib.shell_quote("it's"), "'it'\\''s'")
 check("unknown agent", pcall(lib.spawn_command, "vim", {}), false)

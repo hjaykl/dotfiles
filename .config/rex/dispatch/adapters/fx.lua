@@ -186,7 +186,12 @@ function M.unsent(vt, text)
     return lines == "" or tonumber(lines) == n + 1
   end
   local sent = bare(text)
-  return draft == sent or (#draft >= 200 and sent:sub(-#draft) == draft)
+  if draft == sent or (#draft >= 200 and sent:sub(-#draft) == draft) then return true end
+  -- Taller than the box, it scrolls: fx puts an arrow right after the first line's bar, where a text
+  -- has a space, and shows the message's end. However short that is, it is a whole box of it.
+  local shown = box(vt):match("^↑(.*)$")
+  shown = shown and bare(shown) or ""
+  return shown ~= "" and #shown < #sent and sent:sub(-#shown) == shown
 end
 
 -- A command that was sent leaves nothing in fx's log, so an empty box is what says it was. The
