@@ -11,6 +11,12 @@
 .bin/lib/box-settings.sh
 .bin/lib/box-reach.sh
 
+# And box itself: what goes into a VM and comes out, its logins, its image, its msb.
+.bin/box
+.bin/lib/box-browsers.sh
+.bin/lib/box-image.sh
+.bin/lib/box-msb.sh
+
 # Which programs Rex may start again by itself, and which folders agents trust.
 .config/rex/resume_trust.lua
 .config/agents/trusted-roots
