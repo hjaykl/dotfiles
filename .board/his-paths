@@ -25,3 +25,9 @@
 # What a dispatched run may do, by its access level: Claude Code's and pi's.
 .config/rex/dispatch/adapters/claude_access.lua
 .pi/agent/extensions/lib/dispatch-access.ts
+
+# His live dispatcher, which starts every agent and types to it: its actions, what they do to
+# a run, and the tests that hold them.
+.config/rex/dispatch/init.lua
+.config/rex/dispatch/ops.lua
+.config/rex/dispatch/test/l4.lua
