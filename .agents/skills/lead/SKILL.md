@@ -90,6 +90,24 @@ Wait in the background, sort the findings you agree with, then tell Jacob. Close
 
 **After a PR merges**: `agent_rebase base=<merged-branch> dry_run=true`, show Jacob, then run it for real. Start a wait for each agent in `asked`. Report who rebased cleanly and who hit conflicts, then check that `agent_status fresh=true` shows `behind` at 0.
 
+**Watch for what no wait covers**: a background command that ends, and so wakes you, only when:
+- what it prints has changed since the last look, kept in a file between runs
+- the change isn't your own doing (an issue you filed, a message you sent)
+- a look fails: that is never a quiet one
+```sh
+seen=${TMPDIR:-/tmp}/lead-seen-${REX_BLOCK##*:}
+while :; do
+  now=$(set -o pipefail; rex do agent_status --json | jq -r --arg me "$REX_BLOCK" '.rows[]
+    | select(.block_id != $me and (.state | IN("blocked", "error", "done")))
+    | "\(.tab) \(.block_id) \(.state)"') || { echo "look failed"; break; }
+  [ -e "$seen" ] || printf '%s\n' "$now" >"$seen"  # the first look is what later ones compare to
+  new=$(printf '%s\n' "$now" | grep -vxFf "$seen")
+  printf '%s\n' "$now" >"$seen"
+  [ -z "$new" ] || { echo "$new"; break; }
+  sleep 60
+done
+```
+
 **Name tabs after PRs**: `agent_name_tabs dry_run=true`, show Jacob, then run it for real.
 
 ## Restarts
