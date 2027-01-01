@@ -60,6 +60,7 @@ You may be working in some other project when this comes up. Make the change in 
 | Changed | Apply with |
 |---|---|
 | Rex `init.lua` / `board/` / `agents/` | `rex config check`, then `rex config reload`. Try one action first with `rex do ~/.config/rex/init.lua --action <name> …`. Agent tools: `rex do ~/.config/rex/agents/test/run.lua`; `board_here`: `rex do ~/.config/rex/test/board_here.lua`. |
+| `.config/rex/dispatch/` | `rex config reload` for the actions. The listening script keeps the code it started with: after a change to `daemon.lua`, `ops.lua`, `reduce.lua` or an adapter, also `kill "$(cat ~/.local/state/dispatch/daemon.lock/script)"`, and its keeper starts it again within seconds; runs go on. Test with `test/all.sh <scratch>` there. |
 | nvim | `:restart` in nvim (0.12), or quit and reopen. Don't restart Jacob's nvim without asking. Test headless with `nvim --headless -c 'qa'` (errors print). |
 | zsh | New shells pick it up. Check with `zsh -n ~/.zshrc`. Don't `exec zsh` in Jacob's panes. |
 | git, lazygit, yazi, Hunk, wt | Next time they start. lazygit is a Rex popup, so it starts fresh each time. yazi is only the fallback for cmd+e, on Rex servers without the file browser. |
@@ -76,6 +77,26 @@ You may be working in some other project when this comes up. Make the change in 
 | `.bin/mcp-gateway`, `.bin/lib/mcp-gateway-{env,rules}.sh`, `.bin/lib/box-{msb,reach}.sh` | `mcp-gateway setup`. Test with `test/mcp-gateway.sh` (the real agentgateway in a VM with no network) and `test/box.sh`. |
 | A new file anywhere | `cd ~/.dotfiles && stow --target="$HOME" --restow .` |
 | A new shared skill | Restow, then link it into `~/.claude/skills` (re-run `./install.sh`, or `ln -s ../../.agents/skills/<name> ~/.claude/skills/<name>` if `~/.claude/skills` is a real folder) |
+
+## Starting an fx run
+
+`fx` runs under the dispatcher beside Claude Code and pi (`.config/rex/dispatch/adapters/fx.lua`; tested with fx 0.0.21). The actions are the same ones:
+
+```sh
+rex do dispatch_start harness=fx access=write kind=session cwd=<folder> prompt="<the brief>" --json   # gives its run id
+rex do dispatch_status run=<id> --json        # state, the question it waits on, its tokens (cost)
+rex do dispatch_result run=<id> --json        # its last answer
+rex do dispatch_send run=<id> text="<text>"   # fx's own commands too, such as /compact
+rex do dispatch_stop run=<id>
+rex do dispatch_resume run=<id>               # its own conversation, such as after a restart of Rex
+```
+
+- **The model, its address and its key are fx's own settings on that Mac** (`~/.fx/settings.json`, or `FX_HOME`), never in this repo. `model=` and `effort=` choose among them.
+- **It asks.** Every start and resume has `--permission-mode ask`, whatever fx's settings say, and a question shows as the run `waiting`. `access=read-only` is refused: fx has no such mode. `write` and `write+push` differ in nothing: what it isn't sure of, a person answers.
+- **Only the dispatcher brings it back after a restart of Rex.** The adapter keeps it out of Rex's resume rules, which could start it without its permission mode. A run started by hand isn't held like that.
+- **With the model away** it stays `working` for 2 minutes while fx retries, and fails half a minute later. fx goes on trying, so it is at work again when the model is back. A refused request or sign-in fails at once.
+- **A command it left running in the background** isn't known to the dispatcher: the run is `done` or `idle` all the same.
+- Test: `.config/rex/dispatch/test/all.sh <scratch>` (no fx), and `test/l6-live.sh <scratch>` beside it (the real fx, a stand-in model and Rex servers of their own; about 3.5 minutes).
 
 ## Adding a tool (so a fresh machine gets it)
 

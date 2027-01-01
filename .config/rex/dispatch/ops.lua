@@ -352,10 +352,10 @@ function M.resolve(args)
     extra = a.extra and next(a.extra) ~= nil and a.extra or nil,
   }
 
-  local can = adapter.access[spec.access]
-  if adapter.access_for then can = adapter.access_for(spec) end
+  local can, unfit = adapter.access[spec.access], nil
+  if adapter.access_for then can, unfit = adapter.access_for(spec) end
   if not can then
-    return nil, "access_unsupported", harness .. " cannot enforce access " .. spec.access .. " for a " .. kind
+    return nil, "access_unsupported", unfit or harness .. " cannot enforce access " .. spec.access .. " for a " .. kind
   end
   if kind == "task" and not rooted(path, real) then
     return nil, "cwd_untrusted", path .. " is not under a trusted root (~/.config/agents/trusted-roots), so "
@@ -656,7 +656,7 @@ function M.deliver(run, msg)
   -- The line before the keys. Killed in between, the message is never typed and
   -- ends `failed(unconfirmed)`; the other way round it would be typed twice.
   append(run, { type = "msg_typed", msg = msg, how = "typed" })
-  local ok, err = rexapi.type(snap.block, lib.as_message(adapter.name, text))
+  local ok, err = rexapi.type(snap.block, adapter.as_message and adapter.as_message(text) or lib.as_message(adapter.name, text))
   if not ok then return nil, "rex_failed", err end
   return "typed"
 end

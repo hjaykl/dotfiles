@@ -10,7 +10,7 @@ l4="$here/stand-ins/l4.sh"
 case "${1:-}" in
   only=l4) parts="l4-start l4-run" ;;
   only=*) parts=${1#only=} ;;
-  *) parts="l1 l2 l3 l4-start l4-run l5" ;;
+  *) parts="l1 l2 l3 l4-start l4-run l5 l6" ;;
 esac
 servers="" tests="" bad=0
 trap 'kill $servers 2>/dev/null || true' EXIT

@@ -156,7 +156,7 @@ local function world(now)
     if w.act then store.append(run, { src = "action", type = "closed" }) end
     return true
   end
-  function ops.adapter() return { screen_wait = function(vt) if vt:find("trust") then return "trust", "Trust this folder?" end end } end
+  function ops.adapter() w.adapters = (w.adapters or 0) + 1 return { report = w.report, screen_wait = function(vt) if vt:find("trust") then return "trust", "Trust this folder?" end end } end
   function ops.room() return w.room > 0, "active", 0 end
   function ops.launch(run)
     called("launch", run)
@@ -246,6 +246,33 @@ for _, name in ipairs(lines_of(sh('cd "$1" && for d in */; do [ -f "$d/due.json"
   end
 end
 check("fixtures found", cases > 60, true)
+
+-- 1b. A harness whose adapter reads its files for it; one without is never asked.
+do
+  local w = world()
+  w.create("f1") w.start("f1")
+  local told, lines = 0, { { type = "harness", conversation = "c9" }, { type = "prompt", hash = "aaaaaaaaaaaaaaaa" } }
+  w.report = function(snap, dir, now)
+    check("report is given the run, its folder and the time", { snap.run, dir, now }, { "f1", w.root .. "/runs/f1", w.now })
+    return lines, function() told = told + 1; lines = {} end
+  end
+  local d = w.daemon()
+  d:pass("f1")
+  check("what it says is written", w.types("f1", 2), "harness prompt state")
+  check("as the harness's own word", w.journal("f1")[3].src, "ext")
+  check("and then it is told so", told, 1)
+  check("the run is at work", d.runs.f1.snap.state, "working")
+  d:pass("f1")
+  check("nothing new writes nothing", w.types("f1", 5), "")
+
+  local plain = world()
+  plain.create("p1") plain.start("p1") plain.up("p1")
+  local before = plain.types("p1")
+  local p = plain.daemon()
+  p:pass("p1") p:pass("p1") p:pass("p1")
+  check("without a report: the same lines as before", plain.types("p1"), before .. " state")
+  check("and its adapter is looked for once", plain.adapters, 1)
+end
 
 -- 2. Rex's events.
 do

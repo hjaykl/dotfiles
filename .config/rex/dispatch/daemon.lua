@@ -204,6 +204,19 @@ function D:look(r)
   end
 end
 
+-- A harness without hooks or extensions says what it did in files of its own. Its adapter reads
+-- them: report(snap, dir, now) gives the journal lines there are since it last did, and a function
+-- to call once they are written. The adapter of one that reports for itself has no `report`.
+function D:report(r)
+  local s = r.snap
+  if s.state == "queued" or not s.block then return end
+  if r.reads == nil then r.reads = (self.ops.adapter(s.harness) or {}).report or false end
+  if not r.reads then return end
+  local lines, written = r.reads(s, (self.store.path(r.run, ""):gsub("/$", "")), self.clock())
+  for _, line in ipairs(lines) do self:append(r, "ext", line) end
+  if written then written() end
+end
+
 -- Ops -----------------------------------------------------------------------
 
 local OPS = {}
@@ -292,6 +305,7 @@ function D:pass(run)
   if not r.snap then return end -- no `created` line yet
   if r.missing or r.left then self:ask(r) end
   self:look(r)
+  self:report(r)
 
   local due = self.reduce.due(r.snap, self.clock(), self.up)
   for _, op in ipairs(due.ops) do
