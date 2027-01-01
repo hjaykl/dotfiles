@@ -11,9 +11,10 @@
 #   socket: a Unix socket on the Mac that it may use (vm_socket), or empty
 #   environment: a NAME=value for all that runs in it, or empty
 #   browser: the one of its browser's gate (vm_browser), or empty
+#   cores: how many it has
 # The root is for msb's own way out: inside, every certificate is msb's, so the VM needs
 # none of the Mac's (--trust-host-cas).
-vm_create() { # vm image memory sites logins file-to-copy path-inside root socket environment browser
+vm_create() { # vm image memory sites logins file-to-copy path-inside root socket environment browser cores
   local conf rules ports="" p rc=0; conf="$(mktemp "${TMPDIR:-/tmp}/box-login.XXXXXX")"
   vm_logins "$5" > "$conf"
   rules="$(printf '%s\n' "$4" | vm_rules)"
@@ -29,7 +30,7 @@ vm_create() { # vm image memory sites logins file-to-copy path-inside root socke
   # (archive-stage-…). Who is interrupted waits for vm_creating, and deletes after that.
   set -m
   # shellcheck disable=SC2086
-  "$MSB" run -q -d -n "$1" --from-snapshot "$2" -c 4 -m "$3" --root-disk 20G \
+  "$MSB" run -q -d -n "$1" --from-snapshot "$2" -c "${12}" -m "$3" --root-disk 20G \
     --net-default deny --net-rule "$rules" --tls-intercept $ports ${8:+--tls-upstream-ca-cert "$8"} ${9:+--vsock "$9:5000"} ${10:+-e "${10}"} ${11:+--vsock "${11}:5001"} \
     --secret-conf "$conf" --log-level debug --copy-file "$6:$7" -- sleep infinity >/dev/null </dev/null 9>&- &
   vm_creating=$!

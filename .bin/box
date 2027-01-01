@@ -18,6 +18,7 @@
 #
 # box's options come before all else:
 #   --memory 8G       4G without it
+#   --cores 8         4 without it. A box keeps both
 #   --browsers        with Playwright's Chromium and WebKit, for pages without 3D (some 2.4 GB more
 #                     of image; their version: lib/box-browsers.sh)
 #   --socket PATH     one Unix socket of this Mac, which is /run/box.sock inside; nothing else
@@ -336,23 +337,25 @@ tell_mac_browser() { # claude|pi
     printf "\nPages that need a real graphics card (WebGL, WebGPU, frame times): \`mac-browser COMMAND\`, such as\n\`mac-browser npm run browser\`. Playwright in that command gets a Chromium on the Mac, which reaches this\nbox only. \`mac-browser --help\` has the rest. Close it when you are done: others wait for the card.\n" >> "$note"' sh "$1"
 }
 
-# Reads box's own options, which come first. Sets memory socket given_id commit role browsers mac_browser asked
+# Reads box's own options, which come first. Sets memory cores socket given_id commit role browsers mac_browser asked
 # (whether it was given a role), and used: how many words they were.
 own_options() { # claude|pi|run words...
   local kind="$1" name value n; shift
-  memory=4G socket="" given_id="" commit="" role=implementer browsers="" mac_browser="" asked="" used=0
+  memory=4G cores=4 socket="" given_id="" commit="" role=implementer browsers="" mac_browser="" asked="" used=0
   while :; do
     name="${1:-}"
     case "$name" in
       --browsers) browsers=1; shift; used=$((used + 1)); continue ;;
       --mac-browser) mac_browser=1; shift; used=$((used + 1)); continue ;;
-      --memory=* | --socket=* | --id=* | --commit=* | --role=*) value="${name#*=}" name="${name%%=*}" n=1 ;;
-      --memory | --socket | --id | --commit | --role) value="${2:-}" n=2; [ $# -ge 2 ] || die "$name takes a value" ;;
+      --memory=* | --cores=* | --socket=* | --id=* | --commit=* | --role=*) value="${name#*=}" name="${name%%=*}" n=1 ;;
+      --memory | --cores | --socket | --id | --commit | --role) value="${2:-}" n=2; [ $# -ge 2 ] || die "$name takes a value" ;;
       *) break ;;
     esac
     shift "$n"; used=$((used + n))
     case "$kind $name" in
       *" --memory") memory="$value" ;;
+      *" --cores") cores="$value"
+        [[ $cores =~ ^[1-9][0-9]{0,2}$ && $cores -le $(sysctl -n hw.ncpu) ]] || die "--cores takes a number, up to this Mac's $(sysctl -n hw.ncpu)" ;;
       *" --socket") socket="$value"; [ -n "$socket" ] || die "--socket takes a path" ;;
       "run --commit") commit="$value"; [ -n "$commit" ] || die "--commit takes a commit" ;;
       "claude --role" | "pi --role") role="$value" asked=1 ;;
@@ -371,7 +374,7 @@ own_options() { # claude|pi|run words...
 
 new() { # claude|pi words...
   local mcp_url mcp_site mcp_host kind="$1" repo branch base dirty reach logins url model registry registry_login more proxy_root is late; shift
-  local memory socket given_id commit role browsers mac_browser environment="" asked used
+  local memory cores socket given_id commit role browsers mac_browser environment="" asked used
   own_options "$kind" "$@"; shift "$used"
   one_message "$@"
   repo="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not in a git repo"
@@ -410,7 +413,7 @@ new() { # claude|pi words...
   [ -z "$mac_browser" ] || touch "$folder/browser"
   echo "$kind" > "$folder/agent"
   made=1
-  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" "${mac_browser:+$folder/browser.sock}" ||
+  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" "${mac_browser:+$folder/browser.sock}" "$cores" ||
     die "the VM didn't start$(login_hint "$logins")"
   # An ordinary clone. Its origin is a path that isn't there, whose name says why.
   # shellcheck disable=SC2016
@@ -436,7 +439,7 @@ new() { # claude|pi words...
 # One command in a VM of its own. The code is the command's, or 125 where it is box that failed.
 command_in() { # words...
   local repo sha dirty reach logins url model registry registry_login more proxy_root rc=0 no
-  local memory socket given_id commit role browsers mac_browser environment="" asked used
+  local memory cores socket given_id commit role browsers mac_browser environment="" asked used
   guard; die_code=125 code=125 vm="box-run-$$-$RANDOM"
   own_options run "$@"; shift "$used"
   case "${1:-}" in --) shift ;; -*) die "box run has no option $1. The command goes after --" ;; esac
@@ -461,7 +464,7 @@ command_in() { # words...
     die "couldn't pack $sha"
   chmod 644 "$pack/bundle"
   made=1
-  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" "${mac_browser:+$pack/browser.sock}" ||
+  TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" "${mac_browser:+$pack/browser.sock}" "$cores" ||
     die "the VM didn't start$([ -z "$logins" ] || login_hint "$logins")"
   # shellcheck disable=SC2016
   vm_run "$vm" sh -euc 'git init -q /work/repo; cd /work/repo
@@ -680,6 +683,8 @@ say yes in the browser, and copy the token it prints. It stays in this Mac's sto
     "CLAUDE_CODE_OAUTH_TOKEN sk-ant-oat"*) ;;
     "CLAUDE_CODE_OAUTH_TOKEN "*) die "that isn't a token from claude setup-token (they start sk-ant-oat), so nothing is stored" ;;
   esac
+  # A text that is another one a few times over is found in two of itself, before its end.
+  line="$typed$typed"; case "${line:1:${#line}-2}" in *"$typed"*) die "that was pasted more than once, so nothing is stored" ;; esac
   printf %s "$typed" | vm_login_store "$name" || die "msb didn't store it"
   say "stored as $name"
 }

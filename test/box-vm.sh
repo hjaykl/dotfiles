@@ -9,7 +9,7 @@
 # bash this runs in, as in test/box.sh. With MSB_HOME set, all is in that microsandbox's folder.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)" msb="${MSB_HOME:-$HOME/.microsandbox}/bin/msb"
-groups="command browsers login socket interrupted making killed"
+groups="command browsers login socket cores interrupted making killed"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; pids=""; failed=0
   trap 'rm -rf "$logs"; "$msb" secret remove box/test-npm >/dev/null 2>&1' EXIT
@@ -171,6 +171,10 @@ is "  and the Mac's web server saw nothing of it" "$web" "1 0"
 run -- sh -c 'ls /run/box.sock; echo x | timeout 2 socat -t1 - VSOCK-CONNECT:2:5000; true' 2>/dev/null
 is "without --socket there is none" "$rc $out" "0 "
 ;;
+cores) # --- As many as it is told, and four without
+run -- nproc; is "four cores" "$rc $out" "0 4"
+run --cores 2 -- nproc; is "--cores 2" "$rc $out" "0 2"
+;;
 interrupted) # --- Interrupted, at any moment
 staged() { "$msb" ls --format json | jq -r '.[].name | select(startswith("archive-stage-"))' | sort; } # what a cut-short msb leaves
 before="$(staged)"
@@ -226,7 +230,8 @@ wait $p; "$msb" start -q "box-$id" >/dev/null
 "$msb" exec --no-tty --no-stdin -u node "box-$id" -- sh -c 'mkdir -p /home/node/.claude/projects/x; echo "{}" > /home/node/.claude/projects/x/'"$id"'.jsonl; cd /work/repo; git commit -q --allow-empty -m new; sync'
 "$msb" stop -q "box-$id" >/dev/null
 for n in 1 2 3; do "$box" conversation "$id" -n 1 > "$tmp/read$n" 2>/dev/null & pids="$pids $!"; done
-"$box" pull "$id" 2>/dev/null; is "several at once on a stopped box: the pull works" "$? $(git log -1 --format=%s "box/$id")" "0 new"
+"$box" pull "$id" 2>"$tmp/pulled"; rc=$?; [ $rc = 0 ] || cat "$tmp/pulled"
+is "several at once on a stopped box: the pull works" "$rc $(git log -1 --format=%s "box/$id")" "0 new"
 wait $pids; is "  and each read" "$(cat "$tmp"/read? | grep -c '^{')" 3
 is "  and it is stopped after" "$("$box" ls --json | jq -r '.[].state')" stopped
 "$box" rm "$id" 2>/dev/null; is "  and can be deleted" "$?" 0

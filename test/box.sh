@@ -97,7 +97,7 @@ chmod +x "$tmp/bin/msb"
 # 32 GB unless a test says otherwise.
 cat > "$tmp/bin/sysctl" <<'S'
 #!/bin/sh
-cat "$FAKE/memsize"
+case "$*" in *ncpu*) echo 12 ;; *) cat "$FAKE/memsize" ;; esac
 S
 # Names and where they are: "name address" a line in $FAKE/dns. Not the network's.
 cat > "$tmp/bin/dscacheutil" <<'S'
@@ -263,7 +263,7 @@ fresh; new_box claude --model opus "fix it"
 has "and before it" "$(cat "$FAKE/agent")" "--session-id $id --model opus fix it"
 is "the network list is exact" "$(arg_after --net-rule)" "allow@api.anthropic.com:tcp:443,allow@registry.npmjs.org:tcp:443"
 is "all else is refused" "$(arg_after --net-default)" deny
-has "4 GB" "$(grep '^<run>' "$FAKE/calls")" "<-m><4G>"
+has "4 GB and 4 cores" "$(grep '^<run>' "$FAKE/calls")" "<-c><4><-m><4G>"
 is "no folder, port or socket shared" "$(grep -cE '<(-v|--volume|--mount-[a-z]*|-p|--port|--vsock|--trust-host-cas|--net)>' "$FAKE/calls")" 0
 is "the login is named, not given" "$(tr -s ' \n' ' ' < "$FAKE/secret-conf")" "CLAUDE_CODE_OAUTH_TOKEN: value: store: box/claude allow: [api.anthropic.com] substitution: headers: true header_fields: [authorization] "
 ;;
@@ -320,7 +320,8 @@ run --resume 11111111-1111-1111-1111-111111111111; is "an unknown id is refused"
 run ls; has "ls shows it" "$out" "$id"
 # Two at once: the second is refused, and the first goes on.
 touch "$FAKE/hold"; (run --resume "$id" "first"; echo "$rc" > "$tmp/first") & held=$!
-for i in $(seq 1 50); do pgrep -f " exec -[t] .* box-$id -- " >/dev/null && break; sleep 0.1; done
+# Until the first is past its own call, and not only there: that is a line in $FAKE/calls too.
+for i in $(seq 1 100); do grep -q first "$FAKE/agent" && break; sleep 0.1; done
 : > "$FAKE/calls"; run --resume "$id" "second"
 is "a second --resume is refused, and touches nothing" "$rc $(grep -cE '^<(start|stop|exec|rm)>' "$FAKE/calls")" "1 0"
 has "  and says why" "$out" "an agent is still at work"
@@ -345,6 +346,8 @@ fresh; new_box pi --memory 8G hello
 is "pi's network list is exact" "$(arg_after --net-rule)" "allow@ai-gateway.vercel.sh:tcp:443,allow@registry.npmjs.org:tcp:443"
 has "--memory" "$(grep '^<run>' "$FAKE/calls")" "<-m><8G>"
 is "pi keeps the box's id" "$(cat "$FAKE/agent")" "pi --approve --session-id $id hello"
+fresh; new_box claude --cores=12 --memory 8G hello; has "--cores" "$(grep '^<run>' "$FAKE/calls")" "<-c><12><-m><8G>"
+has "  and the agent gets its own words only" "$(cat "$FAKE/agent")" "--session-id $id hello"
 fresh; echo 17179869184 > "$FAKE/memsize"; new_box claude; echo Running > "$FAKE/vm/box-$id/state"
 run claude; is "one at a time on a 16 GB Mac" "$rc $(grep -c '^<run>' "$FAKE/calls")" "1 1"
 has "and it names the one running" "$out" "$id"
@@ -407,6 +410,7 @@ is "no login" "$(cat "$FAKE/secret-conf")" "{}"
 is "no folder, port or socket shared" "$(grep -cE '<(-v|--volume|--mount-[a-z]*|-p|--port|--vsock|--trust-host-cas|--net)>' "$FAKE/calls")" 0
 run run --commit HEAD~1 --memory 8G -- cat a.txt; is "another commit" "$rc $out" "0 one"
 has "  and memory" "$(grep '^<run>' "$FAKE/calls" | tail -1)" "<-m><8G>"
+run run --cores 8 -- true; has "  and cores" "$(grep '^<run>' "$FAKE/calls" | tail -1)" "<-c><8><-m><4G>"
 settings <<'S'
 { "claude": { "address": "https://models.example.com", "variable": "ANTHROPIC_API_KEY", "headers": ["x-api-key"], "login": "box/claude-two" },
   "registry": { "address": "https://npm.example.com/team", "login": "box/npm" }, "reach": ["files.example.com"] }
@@ -416,7 +420,7 @@ is "with settings: the registry and reach, and still no model" "$(arg_after --ne
 is "  the registry's login only" "$(logins)" "BOX_NPM_LOGIN: value: store: box/npm allow: [npm.example.com] substitution: headers: true header_fields: [authorization] "
 has "  which npm is told of" "$out" '//npm.example.com/team/:_authToken=${BOX_NPM_LOGIN}'
 rm "$HOME/.config/box/settings.json"
-for words in "run" "run --id $(uuidgen) -- true" "run --commit nope -- true" "run --memory lots -- true" "run --socket $tmp/none -- true" "run --what -- true"; do
+for words in "run" "run --id $(uuidgen) -- true" "run --commit nope -- true" "run --memory lots -- true" "run --cores 0 -- true" "run --cores 13 -- true" "run --cores many -- true" "run --socket $tmp/none -- true" "run --what -- true"; do
   : > "$FAKE/calls"; run $words; is "125 and no VM: ${words%%-????-*}" "$rc $(grep -c '^<run>' "$FAKE/calls")" "125 0"
 done
 for word in "--from-snapshot" "git init"; do echo "$word" > "$FAKE/fail"; run run -- true; is "125, and nothing left, when this fails: $word" "$rc $(left)" "125 "; done
@@ -655,6 +659,8 @@ settings <<'S'
   "registry": { "address": "https://npm.example.com/team", "login": "box/npm" } }
 S
 give "any-key\n"; is "a Mac with a login of its own stores that one" "$rc $(stored box_claude-two) $(grep -c setup-token <<< "$out")" "0 any-key 0"
+for w in "key-3key-3" "key-3\nkey-3\n" "key-3key-3key-3"; do rm -rf "$FAKE/store"; give "$w"; is "  given more than once, it isn't stored: '$w'" "$rc $(stored box_claude-two) $(grep -c 'more than once' <<< "$out")" "1  1"; done
+for w in "aab" "key-key" "x"; do rm -rf "$FAKE/store"; give "$w"; is "  one that only looks a little like that is: $w" "$rc $(stored box_claude-two)" "0 $w"; done
 run login; is "  and lists those it uses" "$(tr -s ' ' <<< "$out" | tr '\n' ';')" "claude stored box/claude-two;pi not stored box/ai-gateway;npm not stored box/npm;"
 rm "$HOME/.config/box/settings.json"; echo "{\"mode\":\"file\",\"file_dir\":\"$FAKE/files\"}" > "$FAKE/store-status"; mkdir -p "$FAKE/files/user"
 touch "$FAKE/files/user/$(printf box/claude | shasum -a 256 | cut -d' ' -f1)"; run login
