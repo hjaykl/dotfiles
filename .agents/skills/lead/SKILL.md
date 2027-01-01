@@ -95,11 +95,14 @@ Wait in the background, sort the findings you agree with, then tell Jacob. Close
 - the change isn't your own doing (an issue you filed, a message you sent)
 - a look fails: that is never a quiet one
 ```sh
-seen=${TMPDIR:-/tmp}/lead-seen-${REX_BLOCK##*:}
+seen=${TMPDIR:-/tmp}/lead-prs-${PWD##*/}-${REX_BLOCK##*:}  # run it in the PRs' repo
 while :; do
-  now=$(set -o pipefail; rex do agent_status --json | jq -r --arg me "$REX_BLOCK" '.rows[]
-    | select(.block_id != $me and (.state | IN("blocked", "error", "done")))
-    | "\(.tab) \(.block_id) \(.state)"') || { echo "look failed"; break; }
+  now=$(gh pr list --author @me --json number,reviewDecision,statusCheckRollup --jq '.[] | "#\(.number) " + (
+    (.reviewDecision | select(IN("APPROVED", "CHANGES_REQUESTED"))),
+    ([.statusCheckRollup[] | .conclusion // .state] |
+      if any(IN("FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE")) then "ci red"
+      elif length > 0 and all(IN("SUCCESS", "SKIPPED", "NEUTRAL")) then "ci green" else empty end))') ||
+    { echo "look failed"; break; }
   [ -e "$seen" ] || printf '%s\n' "$now" >"$seen"  # the first look is what later ones compare to
   new=$(printf '%s\n' "$now" | grep -vxFf "$seen")
   printf '%s\n' "$now" >"$seen"
