@@ -9,6 +9,7 @@
 #   l5-live.sh SCRATCH messages  acceptance 5: mid-turn, at a prompt, behind a draft (5 min)
 #   l5-live.sh SCRATCH beat      the heartbeat, with and without a keeper; the tick
 #   l5-live.sh SCRATCH restart   acceptance 4: the server stopped mid-run and started again
+#   l5-live.sh SCRATCH sessions  one made for an agent ends with its last tab; a person's stays
 #   l5-live.sh SCRATCH perf      how long a pass takes with 20 open runs
 #   l5-live.sh SCRATCH idle [S]  nothing open for S seconds (3600): memory and CPU
 #   l5-live.sh SCRATCH all       each of them but idle
@@ -296,6 +297,43 @@ t_restart() {
   show "$r"; tail_daemon; down
 }
 
+has_session() { trex ls --json | jq -e --arg l "$1" 'any(.sessions[]; .label == $l)' >/dev/null; }
+no_session() { ! has_session "$1"; }
+tabs() { trex session inspect "$1" --json | jq -r '[.windows[]?.label] | join(",")'; }
+launch() { act dispatch_start cwd="$work" harness=slow prompt="$1" new_session="$2" label=agent | jq -r .run; } # PROMPT SESSION
+
+t_sessions() {
+  echo "== sessions made for an agent"
+  up
+  r=$(launch "work 2" made); is "its only tab" "$(tabs made)" agent
+  k=$(launch "work 2" kept); trex window new his -s kept >/dev/null
+  trex session new his-own -- sleep 1 >/dev/null
+  cat >"$scr/spawn.lua" <<LUA
+local lib = dofile("$dispatch/../agents/lib.lua")
+lib.spawn_command = function() return "sleep 2; exit" end -- no agent: a shell that ends
+return lib.spawn(nil, { new_session = "spawned", label = "agent" }).session_id
+LUA
+  DISPATCH_STATE="$scr/dispatch" trex do "$scr/spawn.lua" >/dev/null; is "agent_spawn's only tab" "$(tabs spawned)" agent
+  t=$(within 40 no_session made) && ok "dispatch: gone $t later" || fail "dispatch: still there, with '$(tabs made)'"
+  t=$(within 20 no_session spawned) && ok "agent_spawn: gone too" || fail "agent_spawn: still there, with '$(tabs spawned)'"
+  within 30 has_line "$k" pane_closed >/dev/null; sleep 1
+  is "one with a tab of his stays, with" "$(tabs kept)" his
+  has_session his-own && is "one he made stays, empty" "[$(tabs his-own)]" "[]" || fail "one he made is gone"
+  has_session lane && ok "and so does his shell" || fail "his shell's session is gone"
+  act dispatch_resume run="$r" >/dev/null; is "a run resumed makes its session again" "$(tabs made)" agent
+
+  l=$(launch "work 60" long); within 20 in_state "$l" working >/dev/null
+  n=$(find "$scr/dispatch/made-sessions" -type f | wc -l | tr -d ' ')
+  stop; within 15 test ! -e "$scr/dispatch/daemon.lock" >/dev/null; serve
+  within 15 test -e "$scr/dispatch/daemon.lock/script" >/dev/null; sleep 3
+  is "after a restart of Rex its tab is still there" "$(tabs long)" agent
+  is "and its note" "$(find "$scr/dispatch/made-sessions" -type f | wc -l | tr -d ' ')" "$n"
+  trex window close -s long "$(trex session inspect long --json | jq -r '.windows[0].window_id')"
+  t=$(within 10 no_session long) && ok "closed by hand: gone after $t" || fail "closed by hand: still there"
+  [ $bad = 0 ] || tail_daemon
+  down
+}
+
 cpu() { ps -o time= -p "$1" | tr -d ' '; }
 megabytes() { echo "$(($(ps -o rss= -p "$1") / 1024)) MB"; }
 
@@ -341,7 +379,7 @@ fi
 ACTIVE=8
 
 case $what in
-  all) for t in kill limits timeout beat messages restart perf; do "t_$t"; done ;;
+  all) for t in kill limits timeout beat messages restart sessions perf; do "t_$t"; done ;;
   *) "t_$what" ;;
 esac
 exit $bad

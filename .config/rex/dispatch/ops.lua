@@ -741,12 +741,14 @@ function M.resume(run, opts)
 
   local spec, dir = spec_of(run), store.dir(run)
   local own = snap.tab == "open" and rexapi.exists(snap.block) and rexapi.at_shell(snap.block)
-  local session
+  local session, new_session
   if not own then
     session = opts.session and rexapi.find_session(opts.session)
     if opts.session and not session then return nil, "no_session", "no Rex session called " .. opts.session end
     session = session or rexapi.find_session(snap.session) or rexapi.find_session(spec.session or spec.new_session)
-    if not session then return nil, "no_session", "the session the run was in is gone (session= names another)" end
+    -- One made for the run went with its last tab: make it again.
+    if not session then new_session = spec.new_session end
+    if not session and not new_session then return nil, "no_session", "the session the run was in is gone (session= names another)" end
   end
 
   -- The message is queued like any other, so it is confirmed like any other.
@@ -775,7 +777,7 @@ function M.resume(run, opts)
     place = { block = snap.block, session = rexapi.session_of(snap.block), window = rexapi.window_of(snap.block) }
   else
     local warning, retry = lib.trust_if_rooted(spec.cwd)
-    place, code, why = rexapi.open{ session = session, label = spec.label, cwd = spec.cwd, input = (retry or "") .. command }
+    place, code, why = rexapi.open{ session = session, new_session = new_session, label = spec.label, cwd = spec.cwd, input = (retry or "") .. command }
     if not place then return fail(code, why) end
     store.set_block(place.block, run)
     place.warning = warning

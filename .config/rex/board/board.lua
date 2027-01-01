@@ -148,19 +148,23 @@ rex.action{
     rex.exec({ "/bin/mkdir", "-p", state }, { timeout = 5 })
     os.remove(state .. "/dispatcher-stop") -- an old request to stop no longer applies
 
-    if not session_exists(session) then
-      local _, err = rex.call("session.create", { label = session })
-      if err ~= nil then error("could not make the Rex session " .. session .. ": " .. tostring(err), 0) end
-    end
     -- Open the tab with the `rex` command itself, which can reach any session:
     --   rex window new board-dispatcher -s board --focus=false --keep-open -- rex do dispatcher.lua switched=true settings=…
+    -- or, when there is no such session, make it with this as its first tab, so no spare shell is in it:
+    --   rex session new board --window board-dispatcher --keep-open -- rex do …
     -- `switched=true` tells the script it was started by this switch, so it closes its own tab
     -- when it is switched off.
-    local argv = { REX, "window", "new", TAB, "-s", session, "--focus=false", "--keep-open", "-c", HERE,
-      "--", "rex", "do", HERE .. "/dispatcher.lua", "switched=true", "settings=" .. lib.settings_path }
+    local new = not session_exists(session)
+    local argv = new and { REX, "session", "new", session, "--window", TAB, "--json" }
+      or { REX, "window", "new", TAB, "-s", session, "--focus=false" }
+    for _, a in ipairs{ "--keep-open", "-c", HERE, "--", "rex", "do", HERE .. "/dispatcher.lua", "switched=true",
+      "settings=" .. lib.settings_path } do argv[#argv + 1] = a end
     local r, err = rex.exec(argv, { timeout = 15 })
     if r == nil then error("could not run rex: " .. tostring(err), 0) end
     if not r.ok then error("could not start the dispatcher: " .. r.stderr, 0) end
+    -- A session made here ends with its last tab.
+    local made = new and rex.json.decode(r.stdout)
+    if made then dofile(HERE .. "/../agents/lib.lua").note_made(made.session_id) end
     return { dispatcher = "on", session = session, board = lib.setting("board_url") }
   end,
 }

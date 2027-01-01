@@ -8,7 +8,8 @@
 #       if one has that name. A new branch starts from HEAD; a branch that
 #       exists only on origin is checked out tracking it. --agent opens an
 #       agent tab in the session ($REX_DEFAULT_AGENT, else claude), with TASK
-#       as its first message; --claude and --pi choose the agent. The tab is
+#       as its first message; --claude and --pi choose the agent. A new session
+#       then has that tab only, and ends when its last tab closes. The tab is
 #       started by the agent_spawn Rex action (~/.config/rex/agents).
 #   wt open [PATH]
 #       Open (or show) the session for an existing worktree (default: here).
@@ -94,17 +95,21 @@ open_session() { # PATH SWITCH AGENT TASK
   label=$(session_label "$path")
   sid=$(sessions_in "$path" | head -n1)
   [ -n "$sid" ] || sid=$(session_id_for "$label")
-  if [ -z "$sid" ]; then
-    sid=$(rex new "$label" -c "$path" --window shell --json | jq -er .session_id)
-    echo "wt: session $label"
-  else
+  # Through the agents file itself, so it works before `rex config reload`.
+  local spawn=(rex do "$HOME/.config/rex/agents/init.lua" --action agent_spawn --json)
+  local with=(agent="$agent" cwd="$path" label="$agent" reply=false)
+  [ -z "$task" ] || with+=(prompt="$task")
+  if [ -n "$sid" ]; then
     echo "wt: session $label (already open)"
-  fi
-  if [ -n "$agent" ]; then
-    # Through the agents file itself, so it works before `rex config reload`.
-    local spawn=(agent="$agent" cwd="$path" label="$agent")
-    [ -z "$task" ] || spawn+=(prompt="$task")
-    rex do "$HOME/.config/rex/agents/init.lua" --action agent_spawn -s "$sid" "${spawn[@]}" >/dev/null
+    [ -z "$agent" ] || "${spawn[@]}" -s "$sid" "${with[@]}" >/dev/null
+  else
+    # With an agent, its tab is the first and only one: no spare shell.
+    if [ -n "$agent" ]; then
+      sid=$("${spawn[@]}" new_session="$label" "${with[@]}" | jq -er .session_id)
+    else
+      sid=$(rex new "$label" -c "$path" --window shell --json | jq -er .session_id)
+    fi
+    echo "wt: session $label"
   fi
   [ "$switch" = 1 ] && show_session "$sid"
   return 0

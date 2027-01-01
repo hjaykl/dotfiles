@@ -59,6 +59,13 @@ end
 
 function M.find_session(name) return lib.find_session(name) end
 
+-- For the listening script: sessions made for an agent end with their last tab.
+M.end_if_empty, M.forget_made = lib.end_if_empty, lib.forget_made
+function M.end_empty_sessions()
+  local list = rex.call("session.list", {})
+  for _, s in ipairs(list and list.sessions or {}) do M.end_if_empty(s.session_id) end
+end
+
 -- The first session there is: where a run goes when nobody said.
 function M.first_session()
   local list = rex.call("session.list", {})
@@ -97,7 +104,7 @@ end
 -- Open a login-shell tab (or a split beside `anchor`) and type `input` into it.
 -- o = { session, new_session, label, cwd, input, focus, split, anchor, ratio }.
 -- `session` is an id or a label; left out, the first session. A new_session that
--- exists already is used. Returns { block, window, session }.
+-- exists already is used; one made here ends when its last tab closes. Returns { block, window, session }.
 function M.open(o)
   local layout = rex.layout.block{
     flavor = TERMINAL .. ".shell",
@@ -115,6 +122,7 @@ function M.open(o)
         initial_windows = { { window_label = o.label, layout = layout } },
       })
       if not made then return nil, "rex_failed", "Rex would not make the session: " .. tostring(err) end
+      lib.note_made(made.session_id)
       local w = made.initial_windows and made.initial_windows[1] or {}
       return { block = w.block_ids and w.block_ids[1], window = w.window_id, session = made.session_id }
     end

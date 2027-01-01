@@ -7,7 +7,7 @@ description: Start and coordinate other coding agents (Claude Code, pi) in Jacob
 
 Jacob doesn't use harness subagents or tasks (Claude Code's Agent/Task tool, pi subagent extensions). When he wants another agent, in any words ("ask another agent", "spawn an agent", "delegate", "subagent for", "in parallel"), it is a Rex agent, started with the tools below. That keeps every agent visible in his terminal and the same across harnesses.
 
-**Where:** a new tab in **this Rex session** by default. If he names another session ("in another session", "a new session", "in session X"), use `session=<label>` for an existing one or `new_session=<label>` for a new one (name it after the task if he doesn't). Use a split only when he asks for one "beside" you.
+**Where:** a new tab in **this Rex session** by default. If he names another session ("in another session", "a new session", "in session X"), use `session=<label>` for an existing one or `new_session=<label>` for a new one (name it after the project or the task if he doesn't). Make a session for an agent only that way, not with `rex new`: it has no spare shell, and ends when its last tab closes. Use a split only when he asks for one "beside" you.
 
 Jacob often talks to one agent per session, the **lead**, and has it hand work to the others: peers in their own tabs and worktrees, running Claude Code or pi (the `teammate` skill is their side). As lead:
 - look before you act

@@ -5,7 +5,8 @@
 -- every open run: read the journal, fold, ask reduce.due, append its lines, do
 -- its ops, save. It decides nothing about a run itself; a rule about run states
 -- belongs in reduce.lua. It also starts queued runs, calls the tick each minute
--- and keeps the programs in config.keep running.
+-- and keeps the programs in config.keep running. And it ends a session that was
+-- made for an agent when its last tab closes (agents/lib.lua, end_if_empty).
 --
 -- Everything it knows is in files. `self.runs` is only a cache of state.json and
 -- the journal, so it can be killed at any line and started again.
@@ -562,6 +563,11 @@ function D.main()
       if not self:try(name, self.event, self, name, block, ev.payload or ev) then self.runs = {} end
     end)
   end
+  rex.on("window_closed", function(ctx, ev)
+    self:try("window_closed", rexapi.end_if_empty, ctx.session_id or ev.session_id)
+  end)
+  rex.on("session_destroyed", function(_, ev) self:try("session_destroyed", rexapi.forget_made, ev.session_id) end)
+  self:try("empty sessions", rexapi.end_empty_sessions) -- emptied while nothing listened
   rex.every(1, function()
     if keeper and lock_holder(store) ~= keeper then
       self.write_log("the lock is another keeper's now; stopping")

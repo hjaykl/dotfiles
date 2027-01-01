@@ -153,6 +153,37 @@ function M.find_session(name)
   return nil
 end
 
+-- Rex keeps a session whose last tab closed (unless a Rex app closed it), and has
+-- no setting for that. So a session made here for an agent is noted in a file of
+-- its own, and the dispatcher's listening script (dispatch/daemon.lua) ends it
+-- when its last tab closes. One that isn't noted is a person's, and stays.
+local function made_file(session_id)
+  return (os.getenv("DISPATCH_STATE") or (HOME .. "/.local/state/dispatch")) .. "/made-sessions/" .. session_id:gsub("^session:", "")
+end
+
+function M.note_made(session_id)
+  local path = made_file(session_id)
+  rex.exec({ "/bin/mkdir", "-p", (path:match("^(.*)/")) }, { timeout = 5 })
+  local f = io.open(path, "w")
+  if f then f:close() end
+end
+
+function M.forget_made(session_id) os.remove(made_file(session_id)) end
+
+-- End a session that was made here and has nothing left in it: no tab, and no
+-- pane outside one. Any doubt (a call that fails) leaves it. True when it ended.
+function M.end_if_empty(session_id)
+  local f = io.open(made_file(session_id), "r")
+  if not f then return false end
+  f:close()
+  rex.call("session.attach", { session_id = session_id })
+  local view = rex.call("session.view", { session_id = session_id })
+  local all = rex.call("session.list_blocks", { session_id = session_id })
+  if not view or not all or #(view.windows or {}) > 0 or #(all.blocks or {}) > 0 then return false end
+  local _, err = rex.call("session.destroy", { session_id = session_id })
+  return err == nil
+end
+
 -- The session a block is in (blocks keep their id when a tab moves), or nil.
 function M.session_of(block_id)
   local list = rex.call("session.list", {})
@@ -675,7 +706,7 @@ end
 
 -- Start an agent in a new tab, or beside `o.anchor` (a block) when `o.split`
 -- is right/left/below/above, or as the first tab of a new session labelled
--- `o.new_session`. It runs in your login shell (so PATH, nvm and the rest
+-- `o.new_session`, which ends when its last tab closes. It runs in your login shell (so PATH, nvm and the rest
 -- are as in any tab) and leaves you at that shell when it exits.
 -- Returns { block_id, window_id?, session_id, agent, command, warning? }:
 -- warning says the folder couldn't be trusted before the tab opened.
@@ -703,6 +734,7 @@ function M.spawn(session_id, o)
     })
     if created then
       session_id = created.session_id
+      M.note_made(session_id)
       local w = created.initial_windows and created.initial_windows[1] or {}
       r = { block_ids = w.block_ids, window_id = w.window_id }
     end
