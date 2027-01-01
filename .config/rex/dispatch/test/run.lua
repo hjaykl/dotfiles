@@ -24,6 +24,14 @@
 local HERE = debug.getinfo(1, "S").source:gsub("^@", ""):match("^(.*)/[^/]*$") or "."
 local only = rex and rex.args and rex.args.only
 
+-- Rex's Lua is 5.1, and a newer Rex has more: table.unpack is there in 1.1.0-preview.3 and nil in
+-- 1.0.1. The Macs don't run the same one, so the tests get only what 5.1 has, whichever runs them.
+for lib, names in pairs{
+  table = { "unpack", "pack", "move" }, string = { "pack", "packsize", "unpack" }, _G = { "utf8", "bit", "bit32" },
+} do
+  for _, name in ipairs(names) do _G[lib][name] = nil end
+end
+
 -- Counts live in a table: in rex do, once a pcall has caught an error, assignments to an upvalue
 -- stop reaching the caller.
 local tally = { passed = 0, failed = 0, out = {}, skipped = {} }

@@ -356,6 +356,20 @@ do
   check("one put in the queue starts with no wait", #w.calls, 6)
 end
 
+-- One that can't start fails, and says why, so its job can go on.
+do
+  local w = world()
+  w.room = 1 w.launch_fails = true
+  w.create("a1", { queued = true })
+  local d = w.daemon()
+  for _ = 1, 60 do w.now = w.now + 1 d:second() end
+  check("a start that fails is tried again for a minute", { #w.calls, w.types("a1") }, { 4, "created note" })
+  for _ = 1, 60 do w.now = w.now + 1 d:second() end
+  check("then the run has failed", { #w.calls, w.types("a1") }, { 5, "created note verdict state" })
+  check("with the reason", w.journal("a1")[2].text, "could not start: no_session: no such session")
+  check("and is wound up", w.open.a1, nil)
+end
+
 -- A task that will not leave: its process is ended, the kept tab stays.
 do
   local w = world()

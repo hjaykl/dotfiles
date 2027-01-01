@@ -43,7 +43,7 @@ else error("not a JSON object") end]]
 
 function M.prepare(spec, dir)
   if not MODE[spec.access] then return nil, "Claude Code has no access level " .. tostring(spec.access) end
-  local allow = { table.unpack(ACCESS.allow) }
+  local allow = { unpack(ACCESS.allow) } -- not table.unpack: Rex 1.0.1 has none
   for _, pattern in ipairs(spec.allow or {}) do allow[#allow + 1] = "Bash(" .. pattern .. ")" end
   local settings = { permissions = { allow = allow, deny = DENY[spec.access] } }
   if spec.kind == "task" then

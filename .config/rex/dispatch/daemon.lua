@@ -31,6 +31,7 @@ D.STARTS_IN = 600   -- ... within this long, and it is left alone as long again
 -- dispatch_start is opening its tab; an action is cut off at 30 s, so after this
 -- long it died on the way.
 D.QUEUE_GRACE = 35
+D.LAUNCHES = 5      -- a queued run whose start fails this often (in some 75 s) has failed
 
 -- deps: store, reduce, ops, rexapi; for tests also clock (epoch seconds), log.
 function D.new(deps)
@@ -258,7 +259,7 @@ function D:attempt(r, name, fn)
   end
   local why = ok and (tostring(code) .. (message and ": " .. tostring(message) or "")) or tostring(done)
   local wait = f and math.min(f.wait * 2, 60) or 5
-  r.failed[name] = { at = now + wait, wait = wait }
+  r.failed[name] = { at = now + wait, wait = wait, tries = (f and f.tries or 0) + 1 }
   self:log(r.run .. ": " .. name .. " failed: " .. why)
   return false, why, f == nil
 end
@@ -366,6 +367,10 @@ function D:start_queued(open)
         self.store.unlock()
         if not ok and first then
           self:append(r, "daemon", { type = "note", text = self.reduce.preview("could not start: " .. why, 300) })
+        end
+        -- Left queued, it would hold up its job for ever.
+        if not ok and why and r.failed.launch.tries >= D.LAUNCHES then
+          self:append(r, "daemon", { type = "verdict", to = "failed", reason = "start", rule = "start", seen = r.snap.lines })
         end
         self:pass(run)
       end
