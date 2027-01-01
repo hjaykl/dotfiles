@@ -195,6 +195,8 @@ for at in 0.15 0.25 0.4 0.7 1 1.5 3; do for sig in TERM INT HUP; do
   pids="${pids:-} $!"
 done; for p in $pids; do wait "$p" || fails=$((fails + 1)); done; pids=""; done
 cat "$tmp"/i-*
+# Another group's, which is being made just now, has that name too, and is gone in a moment.
+for i in $(seq 100); do [ -n "$(comm -13 <(echo "$before") <(staged))" ] || break; sleep 0.1; done
 is "no half-made VM is left behind" "$(comm -13 <(echo "$before") <(staged))" ""
 is "no folder is left behind" "$(find "$tmp" -mindepth 1 -maxdepth 1 -name 'box-*')" ""
 ;;
