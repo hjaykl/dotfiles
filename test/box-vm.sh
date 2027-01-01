@@ -243,7 +243,8 @@ kill -KILL $p; wait $p 2>/dev/null
 [ -n "$(vms $p)" ] && ok "box killed outright leaves its VM" || bad "box killed outright leaves its VM: the test shows nothing"
 run -- true; is "and the next box run deletes it" "$rc $(vms $p)" "0 "
 "$box" run -- sleep 300 2>"$tmp/err2" & p=$!
-for i in $(seq 100); do [ -z "$(vms $p)" ] || break; sleep 0.1; done; sleep 1.5
+# Until the command is being run: before that box is still making the clone, and that is what it says failed.
+for i in $(seq 300); do ! pgrep -f " exec .* box-run-$p-.* sleep 300" >/dev/null || break; sleep 0.1; done
 "$msb" rm -q -f "$(vms $p)"; rc=0; wait $p || rc=$?
 is "a VM that ends early isn't the command's failure" "$rc $(grep -c 'VM ended before' "$tmp/err2")" "125 1"
 ;;
