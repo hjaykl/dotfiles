@@ -86,7 +86,7 @@ You may be working in some other project when this comes up. Make the change in 
 rex do dispatch_start harness=fx access=write kind=session cwd=<folder> prompt="<the brief>" --json   # gives its run id
 rex do dispatch_status run=<id> --json        # state, the question it waits on, its tokens (cost)
 rex do dispatch_result run=<id> --json        # its last answer
-rex do dispatch_send run=<id> text="<text>"   # fx's own commands too, such as /compact
+rex do dispatch_send run=<id> text="<text>"   # /compact too; see below
 rex do dispatch_stop run=<id>
 rex do dispatch_resume run=<id>               # its own conversation, such as after a restart of Rex
 ```
@@ -94,7 +94,8 @@ rex do dispatch_resume run=<id>               # its own conversation, such as af
 - **The model, its address and its key are fx's own settings on that Mac** (`~/.fx/settings.json`, or `FX_HOME`), never in this repo. `model=` and `effort=` choose among them.
 - **It asks.** Every start and resume has `--permission-mode ask`, whatever fx's settings say, and a question shows as the run `waiting`. `access=read-only` is refused: fx has no such mode. `write` and `write+push` differ in nothing: what it isn't sure of, a person answers.
 - **Only the dispatcher brings it back after a restart of Rex.** The adapter keeps it out of Rex's resume rules, which could start it without its permission mode. A run started by hand isn't held like that.
-- **With the model away** it stays `working` for 2 minutes while fx retries, and fails half a minute later. fx goes on trying, so it is at work again when the model is back. A refused request or sign-in fails at once.
+- **With the model away** it stays `working` for 2 minutes while fx retries, and fails half a minute later. A `kind=session` goes on trying, so it is at work again when the model is back; a task (the default kind) is made to leave once it has failed. A refused request or sign-in fails at once.
+- **`/compact` is the one command of fx's own it can be sent.** It waits until the run is at rest (fx drops it during a turn), and has arrived once the box is empty again, some 10 seconds later. Any other text that starts with `/` is sent as a message: the rest open screens nobody closes, or change the model or the permission mode.
 - **A command it left running in the background** isn't known to the dispatcher: the run is `done` or `idle` all the same.
 - Test: `.config/rex/dispatch/test/all.sh <scratch>` (no fx), and `test/l6-live.sh <scratch>` beside it (the real fx, a stand-in model and Rex servers of their own; about 3.5 minutes).
 

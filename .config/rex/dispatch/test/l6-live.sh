@@ -103,10 +103,13 @@ LUA
 
 t_turns() {
   up turns
-  local r w p d u l s m b
+  local r w p d u l s m b c q a
   r=$(start "[[slow]] the brief" kind=task keep_tab=always)
   w=$(start "[[long]]" kind=session); p=$(start "[[perm]]" kind=session); u=$(start "[[e401]]" kind=task); l=$(start "[[e400]]" kind=task)
   s=$(start "/status of [[hello]]" kind=session)
+  c=$(start "[[long]] to compact" kind=session); a=$(start "[[ask]]" kind=session)
+  reach "$c" working 15 "one to compact"; q=$(message "$c" /compact)
+  reach "$a" waiting 20 "one that runs fx ask itself"; trex send -b "$(get "$a" .block)" 1
   reach "$r" working 15 "a task"; reach "$w" working 10 "a session"
   m=$(message "$w" "and this, mid-turn"); within 20 delivered "$w" "$m" && ok "a message mid-turn: delivered" || { fail "mid-turn: not delivered"; show "$w"; }
   reach "$r" "done" 20 "the task"; is "its answer" "$(cat "$(dir "$r")/answer.md")" "Slow answer."
@@ -118,6 +121,13 @@ t_turns() {
   reach "$l" "failed(error)" 20 "a refused request (400)"
   reach "$s" idle 20 "a brief that starts with a slash"; is "its answer" "$(cat "$(dir "$s")/answer.md")" "Hello from the stand-in."
   reach "$w" idle 20 "the session"
+  is "/compact typed during the turn" "$(sed '/turn_ended/,$d' "$(dir "$c")/events.jsonl" | grep -c msg_typed)" 0
+  within 30 delivered "$c" "$q" && ok "/compact, once at rest: taken" || { fail "/compact: not taken"; show "$c"; }
+  is "and the run is" "$(state "$c")" idle; has "the box is empty" "$(screen "$c" | grep '┃' | tail -1)|" "┃|"
+  q=$(message "$c" "after the compact"); within 25 delivered "$c" "$q" && ok "and the next message: delivered" || { fail "after /compact: not delivered"; show "$c"; }
+  reach "$c" idle 10 "and then"; is "its answer" "$(cat "$(dir "$c")/answer.md")" "Took the follow-up."
+  reach "$a" idle 30 "the one that ran fx ask"; is "its answer" "$(cat "$(dir "$a")/answer.md")" "Asked twice."
+  is "fx ask ran" "$(grep -c '"name":"hello".*quick' "$scr/model.log")" 2; is "false exits" "$(lines "$a" harness_exited)" 0
   m=$(message "$w" "/Users/x is a path"); within 30 delivered "$w" "$m" && ok "a message that starts with a path: delivered" || { fail "path: not delivered"; show "$w"; }
   reach "$w" idle 10 "and then"
   trex send -b "$(get "$w" .block)" "half a thought"; sleep 0.5; m=$(message "$w" "behind a draft"); sleep 5

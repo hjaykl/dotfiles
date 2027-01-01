@@ -131,6 +131,7 @@ local function world(now)
   end
   function ops.deliver(run, msg)
     if w.draft then return "draft" end
+    if w.held then return "held" end
     if w.unreadable then return nil, "unreadable", w.unreadable end
     if w.act then store.append(run, { src = "daemon", type = "msg_typed", msg = msg }) end
     called("deliver", run, { msg = msg })
@@ -272,6 +273,23 @@ do
   p:pass("p1") p:pass("p1") p:pass("p1")
   check("without a report: the same lines as before", plain.types("p1"), before .. " state")
   check("and its adapter is looked for once", plain.adapters, 1)
+end
+
+-- 1c. A command that waits for the harness to be at rest: no fault, however long it takes.
+do
+  local w = world()
+  w.create("h1") w.start("h1") w.up("h1")
+  w.add("h1", { src = "action", type = "msg_queued", msg = "m-000001", hash = "00000000000000aa" })
+  w.held, w.act = true, true
+  local d = w.daemon()
+  d:pass("h1")
+  w.now = w.now + 600
+  w.add("h1", { src = "ext", type = "working" })
+  d:pass("h1")
+  check("held: not stuck, and nothing logged", { d.runs.h1.snap.messages[1].status, d.runs.h1.snap.messages[1].stuck, #w.log }, { "queued", nil, 0 })
+  w.held = false
+  d:pass("h1")
+  check("and then typed", d.runs.h1.snap.messages[1].status, "typed")
 end
 
 -- 2. Rex's events.

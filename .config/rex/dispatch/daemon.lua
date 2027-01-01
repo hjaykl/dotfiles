@@ -231,7 +231,8 @@ end
 
 function OPS.deliver(self, r, op)
   local how, code, message = self.ops.deliver(r.run, op.msg)
-  if how == "typed" then return true end
+  -- Held: a command that the harness takes only at rest. Its turn comes.
+  if how == "typed" or how == "held" then return true end
   -- A draft in the box, a box nobody could read, or a hand-over that failed: it was
   -- not typed. Look again next second, and say which once it has been too long.
   local why = (how == "draft" and "draft") or (code == "unreadable" and "unreadable") or "failed"

@@ -648,6 +648,7 @@ function M.deliver(run, msg)
   end
   local text = store.read(store.path(run, "queue/" .. msg .. ".md"))
   if not text then return nil, "no_such_msg", "message " .. msg .. " has no file" end
+  if adapter.holds and adapter.holds(text, snap) then return "held" end -- not while it is at work
   local vt, unread = rexapi.screen(snap.block)
   if not vt then return nil, "unreadable", "cannot read pane " .. tostring(snap.block) .. ": " .. tostring(unread) end
   local draft = adapter.draft(vt, snap)
@@ -664,7 +665,7 @@ end
 -- A message that was typed and is not confirmed: if it is still in the box, whole
 -- and alone, only its Enter was lost, so press Enter. The text is never typed
 -- again. The screen is kept as unconfirmed-<msg>.vt, to say why it did not arrive.
--- "pressed", "not_there" (sent after all, or nobody can tell), or nil, code, message.
+-- "pressed", "taken" (a command, run), "not_there" (sent after all, or nobody can tell), or nil, code, message.
 function M.press_enter(run, msg)
   local snap, code, why = M.snapshot(run)
   if not snap then return nil, code, why end
@@ -675,7 +676,16 @@ function M.press_enter(run, msg)
   store.write(store.path(run, "unconfirmed-" .. msg .. ".vt"), vt)
   local adapter = M.adapter(snap.harness)
   local text = store.read(store.path(run, "queue/" .. msg .. ".md"))
-  if not adapter or not adapter.unsent or not text or not adapter.unsent(vt, text) then return "not_there" end
+  if not adapter or not adapter.unsent or not text then return "not_there" end
+  if not adapter.unsent(vt, text) then
+    -- A command the harness reports nowhere: its adapter can tell that it was taken.
+    local lines = adapter.taken and adapter.taken(vt, text, snap)
+    for _, line in ipairs(lines or {}) do
+      line.src = "ext"
+      append(run, line)
+    end
+    return lines and "taken" or "not_there"
+  end
   local ok, err = rexapi.keys(snap.block, { { key = "enter" } })
   if not ok then return nil, "rex_failed", err end
   append(run, { type = "note", text = "message " .. msg .. " was typed but not sent: pressed Enter again" })

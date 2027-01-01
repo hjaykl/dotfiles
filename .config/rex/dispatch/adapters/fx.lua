@@ -90,19 +90,19 @@ local function flags(spec)
   return argv, add
 end
 
--- fx's own commands. A message that is one of them, on one line, is meant as it (the board sends
--- /compact). Any other "/word …" would be refused as an unknown command, and not be sent.
-local COMMANDS = {}
-for name in ([[help clear new reset resume fork rename launch close agents compact shell quit provider login logout
-  model effort fast ultrafast permissions allowlist status stats usage credits settings statusline sound theme version
-  image images paste mcp trust skills workspace undo copy feedback trace]]):gmatch("%S+") do COMMANDS[name] = true end
+-- The one command of fx's own that a message can be (the board sends it). The rest are sent as
+-- text: most open a screen that nobody is there to close, `/model` takes a name it doesn't have,
+-- and `/permissions` would change what the run may do.
+local function is_command(text) return text:match("^%s*/compact%s*$") ~= nil end
 
+-- Any other "/word" would be refused as an unknown command, and not be sent.
 function M.as_message(text)
-  if not text:match("^%s*/") then return text end
-  local name = text:match("^%s*/([%w-]+)[^\n]*%s*$")
-  if name and COMMANDS[name] then return text end
+  if not text:match("^%s*/") or is_command(text) then return text end
   return GUARD .. text
 end
+
+-- fx compacts between prompts only, and drops the command without a word during one.
+function M.holds(text, snap) return is_command(text) and snap.state == "working" end
 
 -- A brief is never a command.
 local function placeholder(file) return (read(file) or ""):match("^%s*/") and GUARD .. "{prompt}" or "{prompt}" end
@@ -163,10 +163,21 @@ function M.draft(vt)
   return text and bare(text)
 end
 
+-- fx shows its menu right under a box that has a command in it: is `text` that command?
+local function in_menu(vt, text)
+  local above
+  for line in (use("../agents/lib.lua").visible_text(vt or "") .. "\n"):gmatch("([^\n]*)\n") do
+    if line:find("──", 1, true) and above then return bare(above) == bare(text) end
+    above = line:match("^%s*" .. BAR .. "(.*)$")
+  end
+  return false
+end
+
 -- Is `text`, typed earlier, still in the box and not sent? It always is at first: fx takes an Enter
 -- that comes in one piece with a paste as part of the paste, and the listening script presses it
 -- again. A long paste is shown as "[Pasted text #1, 200 lines]".
 function M.unsent(vt, text)
+  if is_command(text) and in_menu(vt, text) then return true end
   local draft = M.draft(vt)
   if not draft or draft == "" then return false end
   local lines = draft:match("^%[Pastedtext#%d+,?(%d*)l?i?n?e?s?[^%]]*%]$")
@@ -176,6 +187,15 @@ function M.unsent(vt, text)
   end
   local sent = bare(text)
   return draft == sent or (#draft >= 200 and sent:sub(-#draft) == draft)
+end
+
+-- A command that was sent leaves nothing in fx's log, so an empty box is what says it was. The
+-- journal lines for that: the message arrived, and no turn is to come of it.
+function M.taken(vt, text, snap)
+  if not is_command(text) or M.draft(vt) ~= "" then return nil end
+  local lines = { { type = "prompt", hash = use("store.lua").hash(text), bytes = #text, preview = use("reduce.lua").preview(text) } }
+  if snap.state ~= "working" then lines[2] = { type = "turn_ended", background = 0, queued = 0 } end
+  return lines
 end
 
 -- ---- what fx's files say ---------------------------------------------------
@@ -267,6 +287,12 @@ local function see(st, e, dir, out, over)
   end
 end
 
+local function running(pid)
+  if not pid or not pid:match("^%d+$") then return false end
+  local r = rex.exec({ "/bin/ps", "-p", pid, "-o", "pid=" }, { timeout = 5 })
+  return r ~= nil and r.ok == true
+end
+
 -- What fx did since the last call, as journal lines, and a function that remembers it was told:
 -- called once they are written, so nothing is lost if the script is ended in between.
 function M.report(snap, dir, now)
@@ -274,29 +300,40 @@ function M.report(snap, dir, now)
   local out, before = {}, rex.json.encode(st)
   local trace
   trace, st.trace = news(dir .. "/" .. TRACE, st.trace or 0)
-  local closed = false
+  -- The sessions opened and not known yet to be the run's or another's. An fx that the run's agent
+  -- starts writes to the same trace, and may open and close between two reads.
+  st.opened = st.opened or {}
+  local opened, closed = st.opened, false
   for ts, action, id, pid in trace:gmatch("(%d+) %[wiring%] action=(%w+) session=(%S+)[^\n]* pid=(%d+)") do
-    if action == "Open" then st.opened, closed = { id = id, pid = pid, ts = tonumber(ts) }, false
-    elseif action == "StoreClose" and pid == ((st.opened or {}).pid or st.pid) then closed = true end
+    if action == "Open" then opened[#opened + 1] = { id = id, pid = pid, ts = tonumber(ts) }
+    elseif action == "StoreClose" then
+      if pid == st.pid then closed, st.pid = true, nil end
+      for _, new in ipairs(opened) do if new.pid == pid then new.closed = true end end
+    end
   end
   -- An adopted pane has no trace: its session is the one it told Rex of, from then on.
-  if not st.id and not st.opened and not snap.tab_ours then
+  if not st.id and #opened == 0 and not snap.tab_ours then
     local id = (read(dir .. "/conversation") or ""):match("([%w_-]+)/*%s*$")
-    if id then st.opened = { id = id, pid = "adopted", ts = use("reduce.lua").epoch(snap.started or snap.created) * 1000 } end
+    if id then opened[1] = { id = id, pid = "adopted", ts = use("reduce.lua").epoch(snap.started or snap.created) * 1000 } end
   end
-  -- The log is there from the first prompt on. An fx the run's own agent starts (`fx ask`), and a
-  -- subagent's session, aren't the run.
-  local new = st.opened
-  local first = new and (read(log_of(new.id)) or ""):match("^[^\n]+\n")
-  if first then
-    if first:find('"role":"root"', 1, true) and first:find('"host":"app"', 1, true) then
+  -- The log is there from the first prompt on. `fx ask` and a subagent's session aren't the run; nor
+  -- is another fx while the run's own is there.
+  local later = {}
+  for _, new in ipairs(opened) do
+    local first = (read(log_of(new.id)) or ""):match("^[^\n]+\n")
+    if not first then
+      if not new.closed then later[#later + 1] = new end
+    elseif first:find('"role":"root"', 1, true) and first:find('"host":"app"', 1, true)
+      and (new.id == st.id or new.pid == st.pid or not running(st.pid)) then
       if st.id ~= new.id then st.id, st.at, st.since, st.held = new.id, 0, new.ts, 0 end
       st.pid, st.prompted, st.away, st.told = new.pid, nil, nil, nil
       out[#out + 1] = { type = "harness", conversation = new.id, transcript = log_of(new.id), source = "startup" }
       use("store.lua").write(dir .. "/conversation", new.id .. "\n")
+      closed = new.closed or false
+      if closed then st.pid = nil end
     end
-    st.opened = nil
   end
+  st.opened = later
   if st.id then
     local text
     text, st.at = news(log_of(st.id), st.at)

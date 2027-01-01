@@ -12,6 +12,7 @@ const S={hello:[{text:"Hello from the stand-in."}],slow:[{wait:6000,text:"Slow a
  perm:[sh("touch perm.txt && ./odd-thing --now"),{text:"After the question."}],
  write:[{tool:"write_file",args:{path:"made.txt",content:"x\n"}},{text:"Wrote it."}],
  question:[{tool:"ask_user_question",args:{questions:[{question:"Which branch?",options:[{label:"main"},{label:"dev"}]}]}},{text:"Took the answer."}],
+ ask:[sh("fx ask 'quick [[hello]]'; fx ask 'quick [[hello]]'; echo; sleep 8"),{text:"Asked twice."}],
  words:[{text:"I can do it two ways. Which one do you want?"}],
  bg:[sh("sleep 25; echo bg-done",{yield_time_ms:500}),{text:"Left it running."}],
  push:[sh("git push origin main"),{text:"After the push."}],

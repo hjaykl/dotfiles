@@ -70,10 +70,10 @@ check("detect", { fx.detect{ name = "fx" }, fx.detect{ name = "fx", argv0 = "fx-
 
 -- ---- messages and the screen ---------------------------------------------------------
 
-for _, text in ipairs{ "hello", "a /status", "!ls", "/compact", "/compact\n", "/model big high" } do
+for _, text in ipairs{ "hello", "a /status", "!ls", "/compact", "/compact\n" } do
   check("as it is: " .. text, fx.as_message(text), text)
 end
-for _, text in ipairs{ "/Users/x/file is wrong", "/nonsense", " /statuses", "/compact\nand go on" } do
+for _, text in ipairs{ "/Users/x/file is wrong", "/nonsense", " /statuses", "/compact\nand go on", "/compact the names", "/model big", "/permissions yolo" } do
   check("not a command: " .. text, fx.as_message(text), G .. text)
 end
 
@@ -90,6 +90,18 @@ check("unsent, and something else", fx.unsent(screen("go on now please"), "go on
 check("sent", fx.unsent(screen(""), "go on"), false)
 check("a long one", fx.unsent(screen("[Pasted text #1, 3 lines]"), "a\nb\nc"), true)
 check("another long one", fx.unsent(screen("[Pasted text #1, 4 lines]"), "a\nb\nc"), false)
+
+-- A command, under its menu, and after.
+local RULE = ("─"):rep(40)
+local MENU = "┃ hi\r\n\r\n  Hello.\r\n\r\n┃ /compact\r\n" .. RULE .. "\r\ncommands\r\n  /compact      summarize\r\n" .. RULE .. "\r\n↑↓ navigate     enter use\r\n"
+check("a command under its menu is unsent", fx.unsent(MENU, "/compact"), true)
+check("another one isn't ours", fx.unsent(MENU:gsub("┃ /compact", "┃ /comp"), "/compact"), false)
+check("nor a question's Enter", fx.unsent("┃ /compact\r\n\r\n" .. RULE .. "\r\n  Permission needed\r\n" .. RULE .. "\r\n", "/compact"), false)
+check("not taken yet", fx.taken(MENU, "/compact", { state = "idle" }), nil)
+local gone = fx.taken(screen(""), "/compact", { state = "idle" })
+check("taken: it arrived, and no turn comes of it", { #gone, gone[1].type, gone[1].hash, gone[2].type }, { 2, "prompt", store.hash("/compact"), "turn_ended" })
+check("a message is never taken on an empty box's word", fx.taken(screen(""), "go on", { state = "idle" }), nil)
+check("held while it works", { fx.holds("/compact", { state = "working" }), fx.holds("/compact", { state = "idle" }), fx.holds("go", { state = "working" }) }, { true, false, false })
 
 -- ---- what its files say --------------------------------------------------------------
 
@@ -209,6 +221,23 @@ for id, who in pairs{ askaskaskask = '"role":"root","host":"ask"', subsubsubsub 
   trace("StoreClose", "-", 8)
   check("nor is its end", (report()), "")
 end
+
+-- The same between two reads: several of them, in and out.
+for n = 1, 3 do
+  local id = "quickquick0" .. n
+  trace("StoreOpen", "-", 20 + n) trace("Open", id, 20 + n)
+  log('"kind":"session_created","id":"' .. id .. '","role":"root","host":"ask"', id)
+  trace("Close", id, 20 + n) trace("StoreClose", "-", 20 + n)
+end
+trace("Open", "nologatall00", 30) trace("StoreClose", "-", 30)
+check("another fx that came and went in one read", (report()), "")
+-- And a whole fx of the agent's own, in a terminal of its own, while the run's is there.
+trace("Open", ID, 1) report() -- pid 1 is always there
+trace("Open", "otherotherot", 31)
+log('"kind":"session_created","id":"otherotherot","role":"root","host":"app"', "otherotherot")
+trace("StoreClose", "-", 31)
+check("another fx like it, while ours is there", (report()), "")
+check("the run is still followed", read(DIR .. "/conversation"), ID .. "\n")
 
 -- It leaves, and comes back in the same conversation, its turn cut off.
 prompt("long") report()
