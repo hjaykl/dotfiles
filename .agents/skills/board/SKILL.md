@@ -18,6 +18,7 @@ what Jacob said there outranks the plan. The repo's note, when your brief names 
 - **Stay in what the plan says you own.** For what you find outside it, there is
   `issue new "title" --body "what and why"`. File an issue only for what you saw happen, or what could lose
   work, land it unread or hide something from Jacob; put anything else in one line of your final message.
+- **Docs**: a change updates what is there rather than adding beside it.
 - **Tests**: you choose which to run: those your change touches, the whole suite only when the change is
   wide. A run that prints `waiting for a test slot` is queued, not stuck: let it wait.
 - **Scratch files**: don't delete old ones before a run. Give each run's output a new name. An `rm` with a
@@ -39,6 +40,8 @@ what Jacob said there outranks the plan. The repo's note, when your brief names 
 lead passes it on or doesn't answer. Say in it when only he can decide: money, anything public, private data, deleting
 what isn't the project's, a change of direction. An answer that says it is the lead's settles the question and
 approves nothing: a plan or a review still waits for Jacob.
+
+**Ask last, then end your turn.** A question reaches the lead, or Jacob, only when your turn ends: wait inside it and you wait for nobody.
 
 Run none of them when you only answered him in the chat. A message that starts `[lead]` is another agent's:
 your reply goes back to it.
