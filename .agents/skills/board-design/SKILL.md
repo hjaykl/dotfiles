@@ -47,9 +47,9 @@ Below, everything is **decided** unless it says **proposed** (an idea, not agree
 
 **Talking happens in the agent's chat (2026-12-18).** This reverses the decision of 2026-12-14 that the TUI is the one place he messages agents. Agents run their full interactive TUI in their own Rex tabs, and that is where he answers, steers and discusses. The board shows that an agent is working (a spinner on its row); its steps are in its tab, one `enter` away. He accepts that every harness looks different there. **Accepted cost:** a web app later can't send him to a Rex tab; it can link to a PR and to Linear.
 
-- **Going:** `enter` saves where he is, focuses the issue's pane (its session and tab come with it) and closes the screen. A closed agent is brought back first (`bringing opus back…` on the row), or the row says why it couldn't be. With no agent to go to, `enter` opens the timeline.
-- **Coming back:** `cmd+j`, from anywhere. The popup passes the pane he was in (`BOARD_FROM`, in the dotfiles' Rex config), and the screen opens on the view he left with that pane's issue selected; on Home if the view doesn't hold it. From a pane that belongs to no issue, it opens exactly where he left it.
-- **It is a Rex popup, and only a view:** a new process each time, and any number can be open.
+- **Going:** `enter` saves where he is, focuses the issue's pane (its session and tab come with it). The screen stays open in its tab; in a popup it closes. A closed agent is brought back first (`bringing opus back…` on the row), or the row says why it couldn't be. With no agent to go to, `enter` opens the timeline.
+- **Coming back:** `cmd+j`, from anywhere, goes to the board's tab (one per computer, in its session `board`), as he left it; pressed there, it goes back to the tab he came from (the dotfiles' `.config/rex/board_tab.lua`). The screen isn't told which pane he was in. `cmd+l` goes to the coordinator.
+- **It is a tab, and only a view:** it lives on until `q` ends it, and then the next `cmd+j` starts a new one. Any number can be open.
 
 `tui-design` asks that a list's `enter` open the thing selected. Here it leaves the board for the agent's tab, by his decision; the hint line says so on every row.
 

@@ -22,6 +22,11 @@
 --                     when the session is this server's own (or none
 --                     answered), and the caller queues session.select to
 --                     ctx.client_id as before. Never raises.
+--   M.show(host, session, window)
+--                     the same through one host, by its label
+--   M.hosts()         the labels of the other servers this one reaches
+--   M.ask(hosts, argv)
+--                     `rex <argv>` on each of these at once (below)
 --   M.session_at(n)   the nth session in the app's sidebar order (below)
 
 ---@diagnostic disable: undefined-global
@@ -30,7 +35,8 @@ local M = {}
 
 local HOME = os.getenv("HOME") or ""
 -- The `rex` command. Rex's server may not have it on its PATH, so name the file.
-local REX = HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+-- REX_CLI: a test's stand-in, which reaches no server but the test's own.
+local REX = os.getenv("REX_CLI") or HOME .. "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 
 local function exec(argv, timeout)
   if not rex.exec then return nil end
@@ -60,17 +66,50 @@ local function hosts()
   return labels
 end
 
+M.rex, M.hosts = REX, hosts
+
+function M.show(host, session, window)
+  if not session or not M.computer then return false end
+  local argv = { REX, "-S", host, "-C", M.computer, "do", "session.select", "session_id=" .. session }
+  if window then argv[#argv + 1] = "window_id=" .. window end
+  return exec(argv, 5) ~= nil
+end
+
 function M.select(session, window)
   if not session or not M.computer then return false end
-  local args = { "do", "session.select", "session_id=" .. session }
-  if window then args[#args + 1] = "window_id=" .. window end
   for _, host in ipairs(hosts()) do
-    local argv = { REX, "-S", host, "-C", M.computer }
-    for _, a in ipairs(args) do argv[#argv + 1] = a end
     -- Fails ("not found") on a host that doesn't hold the session.
-    if exec(argv, 5) then return true end
+    if M.show(host, session, window) then return true end
   end
   return false
+end
+
+-- Asks every host in `labels` at once, so that one asleep holds up none that
+-- answers, and returns the first that succeeds: its label and what it printed.
+-- Else nil, and what the last to fail said. A host that is away has 4 seconds.
+function M.ask(labels, args)
+  local asked, why = {}, nil
+  for _, label in ipairs(labels) do
+    local argv = { REX, "-S", label, "--timeout", "4s" }
+    for _, a in ipairs(args) do argv[#argv + 1] = a end
+    local h, err = rex.exec.start(argv, { timeout = 5 })
+    if h then asked[#asked + 1] = { h = h, label = label } else why = err end
+  end
+  while #asked > 0 do
+    for i = #asked, 1, -1 do
+      local a = asked[i]
+      local r = a.h:wait(0.02)
+      if r then
+        table.remove(asked, i)
+        if r.ok then
+          for _, other in ipairs(asked) do other.h:kill() end
+          return a.label, r.stdout
+        end
+        why = r.stderr
+      end
+    end
+  end
+  return nil, why
 end
 
 -- The app's `index`th session, as its sidebar lists them: this server's, then

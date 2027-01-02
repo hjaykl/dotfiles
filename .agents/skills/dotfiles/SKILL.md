@@ -17,7 +17,7 @@ You may be working in some other project when this comes up. Make the change in 
 | `.agents/skills/<name>/` | Skills for every agent (`lead`, `teammate`, `dotfiles`, `board-design`, `hunk-review`, …) | Pi reads `~/.agents/skills`; `install.sh` links each into `~/.claude/skills`. Third-party skills (`tui-design`, `opentui`) are copied in unchanged, with a `SOURCE.md` (origin, version, how to update) and their `LICENSE`: don't edit them, update them from the source. |
 | `.claude/` | Claude Code's live folder (`~/.claude` **is** this folder) | Only `CLAUDE.md` (a link) and `skills/` are tracked. `settings.json`, sessions, history etc. are machine-local app state, gitignored: never commit them. Claude-only skills live in `.claude/skills/`. |
 | `.pi/agent/` | Pi's live folder (`~/.pi` **is** `.pi`) | Tracked: `extensions/` (incl. `rex.ts`), `skills/` (pi-only), `AGENTS.md` (link). `.env`, `auth.json`, `sessions/`, `*.json` are gitignored. |
-| `.config/rex/init.lua` | Rex (terminal) keys, popups, actions | Loads `board/board.lua` and `agents/init.lua` (agent tools; tests in `agents/test/`). `board_here.lua` is what another machine's board asks this one (test in `test/`). |
+| `.config/rex/init.lua` | Rex (terminal) keys, popups, actions | Loads `board/board.lua` and `agents/init.lua` (agent tools; tests in `agents/test/`). `board_here.lua` is what another machine's board asks this one, and `board_tab.lua` the board's tab and the way to the coordinator (cmd+j, cmd+l); tests in `test/`. |
 | `.config/nvim/` | Neovim 0.12 (`init.lua`, `lua/config/{options,keymaps}.lua`, `plugin/*.lua`, `lsp/*.lua`) | Plugins via built-in `vim.pack` (`nvim-pack-lock.json`). New language: the `add-language` skill. |
 | `.zshrc` | zsh | Secrets come from `~/.env` (not in the repo). |
 | `.gitconfig` | git | |
@@ -59,7 +59,7 @@ You may be working in some other project when this comes up. Make the change in 
 
 | Changed | Apply with |
 |---|---|
-| Rex `init.lua` / `board/` / `agents/` | `rex config check`, then `rex config reload`. Try one action first with `rex do ~/.config/rex/init.lua --action <name> …`. Agent tools: `rex do ~/.config/rex/agents/test/run.lua`; `board_here`: `rex do ~/.config/rex/test/board_here.lua`. |
+| Rex `init.lua` / `board/` / `agents/` | `rex config check`, then `rex config reload`. Try one action first with `rex do ~/.config/rex/init.lua --action <name> …`. Agent tools: `rex do ~/.config/rex/agents/test/run.lua`; `board_here`: `rex do ~/.config/rex/test/board_here.lua`. `board_tab`: `test/board_tab.sh <scratch>` there, on throwaway servers. |
 | `.config/rex/dispatch/` | `rex config reload` for the actions. The listening script keeps the code it started with: after a change to `daemon.lua`, `ops.lua`, `reduce.lua` or an adapter, also `kill "$(cat ~/.local/state/dispatch/daemon.lock/script)"`, and its keeper starts it again within seconds; runs go on. Test with `test/all.sh <scratch>` there. |
 | nvim | `:restart` in nvim (0.12), or quit and reopen. Don't restart Jacob's nvim without asking. Test headless with `nvim --headless -c 'qa'` (errors print). |
 | zsh | New shells pick it up. Check with `zsh -n ~/.zshrc`. Don't `exec zsh` in Jacob's panes. |
