@@ -51,7 +51,7 @@ You may be working in some other project when this comes up. Make the change in 
 1. **Look first:** `git -C ~/.dotfiles status -sb`. Note the branch and any uncommitted changes. Others' changes aren't yours: leave them, and don't stage them.
 2. Edit in `~/.dotfiles`, following the style of the file around it. The comments there explain intent, so keep them true.
 3. **Apply it** (table below), and check it works.
-4. **Commit only when Jacob asks.** Branch first if you're on `main`. Stage only your files, by path. End the message with the attribution lines your harness gives. Push only when asked.
+4. **Commit only when Jacob asks.** Branch first if you're on `main`. Stage only your files, by path. Push only when asked.
 5. **Public repo:** no secrets or tokens (they belong in `~/.env`, `~/.pi/agent/.env`, or the environment), no work-internal content (company repo names, tickets, internal URLs), no personal emails.
 6. Say what changed and what Jacob needs to do: reload something, restart an app, or pull on the other Mac.
 
@@ -116,7 +116,7 @@ Installing something on Jacob's machine is his call. Say what you'd install and 
 3. nvm Node, then `install-npm.sh`
 4. the board's `npm ci`
 5. Rex (only a reminder: it's installed by hand)
-6. Claude Code and its MCP servers (Kagi, Gitea when `GITEA_MCP_URL`/`GITEA_MCP_TOKEN` are set), then, only on a Mac that has asked for boxes, `box setup` (microsandbox, pinned, and the image), the browser for boxes and agentgateway (pinned) with `mcp-gateway setup`, then folder trust for agents (`agent-trust`)
+6. Claude Code, with its own lines in commits and pull requests turned off in `~/.claude/settings.json`, and its MCP servers (Kagi, Gitea when `GITEA_MCP_URL`/`GITEA_MCP_TOKEN` are set), then, only on a Mac that has asked for boxes, `box setup` (microsandbox, pinned, and the image), the browser for boxes and agentgateway (pinned) with `mcp-gateway setup`, then folder trust for agents (`agent-trust`)
 7. Hunk
 8. pi and its extension links
 

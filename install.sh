@@ -98,6 +98,20 @@ if ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; th
   echo "==> Installing Claude Code..."
   curl -fsSL https://claude.ai/install.sh | bash
 fi
+# No line of Claude's own in commits and pull requests (Co-Authored-By, the session's link,
+# "Generated with"). settings.json isn't tracked, so each Mac needs it set; the rest of it stays.
+claude_settings="$HOME/.claude/settings.json"
+[ -s "$claude_settings" ] || echo '{}' > "$claude_settings"
+if ! jq -e '.attribution | objects | .commit == "" and .pr == "" and .sessionUrl == false' "$claude_settings" >/dev/null 2>&1; then
+  echo "==> Turning off Claude Code's lines in commits and pull requests..."
+  claude_settings="$(readlink -f "$claude_settings")" # a link stays one
+  cp -p "$claude_settings" "$claude_settings.new" # for its mode
+  if jq '.attribution = ((.attribution | objects) // {}) + {commit: "", pr: "", sessionUrl: false}' "$claude_settings" > "$claude_settings.new"; then
+    mv "$claude_settings.new" "$claude_settings"
+  else
+    rm -f "$claude_settings.new"; echo "==> $claude_settings couldn't be read, so it is as it was: Claude still signs commits."
+  fi
+fi
 # MCP servers (user scope, stored in ~/.claude.json). Secrets stay as ${VAR}
 # references, expanded from the environment when Claude starts.
 CLAUDE_BIN="$(command -v claude || echo "$HOME/.local/bin/claude")"
