@@ -1,0 +1,403 @@
+-- Plan notes: one note per branch, popped open over the code, whose links to
+-- files can be followed. Plain Markdown files, outside the repos:
+--   ~/notes/plans/<repo's path from ~>/<branch>.md
+--
+--   <leader>n  open or close the note      <leader>N  add this spot (or selection)
+--   in it:     <CR> follow a link          <leader>x  a step: add, tick, untick
+--
+-- Links are in backticks: `src/auth.ts`, `auth.ts:30`, `auth.ts:30-42`,
+-- `auth.ts L30`, `auth.ts#verifyToken`. A partial path is enough. A link to a
+-- file that doesn't exist yet opens it as a new one, written when you save it.
+
+local notes = vim.fs.normalize("~/notes")
+-- With its real capitals: buffers are looked up by path.
+local DIR = vim.fs.joinpath(vim.uv.fs_realpath(notes) or notes, "plans")
+local ns = vim.api.nvim_create_namespace("plan")
+local group = vim.api.nvim_create_augroup("plan", {})
+local roots = {} ---@type table<string, string> note -> the checkout its links are in
+local files = {} ---@type table<string, string[]> checkout -> its files, while a note is open
+local places = {} ---@type table<string, integer[]> note -> where the cursor was
+local float ---@type integer?
+local origin ---@type integer? the window the note was opened from
+
+vim.filetype.add({ pattern = { [vim.pesc(DIR) .. "/.*%.md"] = { "plan", { priority = 100 } } } })
+
+local function git(dir, ...)
+  local out = vim.system({ "git", "-C", dir, ... }, { text = true }):wait()
+  return out.code == 0 and vim.split(vim.trim(out.stdout), "\n") or nil
+end
+
+-- The file a buffer shows, with symlinks resolved, or nil.
+local function real_file(buf)
+  local name = vim.api.nvim_buf_get_name(buf)
+  return vim.bo[buf].buftype == "" and name ~= "" and vim.uv.fs_realpath(name) or nil
+end
+
+-- The note for a buffer's checkout and branch. Worktrees share a folder.
+local function note_for(buf)
+  local file = real_file(buf)
+  local dir = file and vim.fs.dirname(file) or vim.fn.getcwd()
+  local repo = git(dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir")
+  local root, home, name = dir, dir, "notes"
+  if repo then
+    root, home = repo[1], repo[2]:gsub("/%.git$", "")
+    name = (git(dir, "branch", "--show-current") or {})[1]
+    name = name and name ~= "" and name or "detached"
+  else
+    root = vim.fn.getcwd()
+    home = root
+  end
+  local where = vim.fs.relpath(vim.uv.os_homedir(), home) or home:gsub("^/", "")
+  local path = vim.fs.joinpath(DIR, where, (name:gsub("/", "-")) .. ".md")
+  roots[path] = root
+  return path, name
+end
+
+-- Links ---------------------------------------------------------------------
+
+---@return { path: string, first?: integer, last?: integer, symbol?: string }?
+local function parse(text)
+  local path, first, last = text:match("^(.-):(%d+)%-(%d+)$")
+  if not path then path, first = text:match("^(.-):(%d+)$") end
+  if not path then path, first = text:match("^(%S+) L(%d+)$") end
+  if path then return { path = path, first = tonumber(first), last = tonumber(last) } end
+  local file, symbol = text:match("^([^#%s]+)#([^#%s]+)$")
+  if file then return { path = file, symbol = symbol } end
+  if text:match("^%S+$") and (text:find("/", 1, true) or text:match("%.%a[%w]*$")) then return { path = text } end
+end
+
+-- The files a link can mean: the exact path, else every file ending in it.
+local function resolve(root, path)
+  local exact = path:match("^[~/]") and vim.fs.normalize(path) or vim.fs.joinpath(root, path)
+  if vim.uv.fs_stat(exact) then return { exact } end
+  files[root] = files[root] or git(root, "ls-files", "--cached", "--others", "--exclude-standard") or {}
+  local found, ending = {}, "/" .. path
+  for _, file in ipairs(files[root]) do
+    if vim.endswith("/" .. file, ending) then table.insert(found, vim.fs.joinpath(root, file)) end
+  end
+  return found
+end
+
+-- Whether a path without a file reads as one to create, rather than as code in
+-- backticks (`req.cookie`, `application/json`).
+local function creatable(path)
+  if path:find("[()@*,;=<>\"']") or path:match("/$") then return false end
+  if path:find("/", 1, true) and path:match("[^/]%.%w+$") then return true end
+  for _, code in ipairs({ "%w%.env$", "%.log$", "%.map$", "^re[qs]%.json$", "^response%.json$" }) do
+    if path:match(code) then return false end
+  end
+  return vim.filetype.match({ filename = path }) ~= nil
+end
+
+-- Where a new file can go: its folder can be partial too, if there is one like it.
+local function new_paths(root, path)
+  if path:match("^[~/]") then return { vim.fs.normalize(path) } end
+  local dir, name = path:match("^(.+)/([^/]+)$")
+  if not dir or vim.uv.fs_stat(vim.fs.joinpath(root, dir)) then return { vim.fs.joinpath(root, path) } end
+  local found, seen = {}, {}
+  for _, file in ipairs(files[root] or {}) do
+    for parent in vim.fs.parents(file) do
+      if not seen[parent] and vim.endswith("/" .. parent, "/" .. dir) then
+        table.insert(found, vim.fs.joinpath(root, parent, name))
+      end
+      seen[parent] = true
+    end
+  end
+  return #found > 0 and found or { vim.fs.joinpath(root, path) }
+end
+
+-- The links in a line: columns (0-based, the end exclusive), with the backticks.
+local function links_in(line)
+  local links, from = {}, 1
+  while true do
+    local s, e, text = line:find("`([^`]+)`", from)
+    if not s then return links end
+    local link = parse(text)
+    if link then table.insert(links, { from = s - 1, to = e, link = link }) end
+    from = e + 1
+  end
+end
+
+-- Names in code: functions, classes, types and variables, but not the variables
+-- inside a function. {name, row}, in order.
+local function definitions(buf)
+  local ok, parser = pcall(vim.treesitter.get_parser, buf, nil, { error = false })
+  if not ok or not parser then return {} end
+  local found = {}
+  local function walk(node, inside)
+    local kind = node:type()
+    if inside and kind:find("variable") then
+      -- a local
+    elseif kind:find("decl") or kind:find("definition") or kind:find("signature") or kind:find("_item$") then
+      local name = node:field("name")[1]
+      local text = name and vim.treesitter.get_node_text(name, buf)
+      if text and text:match("^[%w_$.:]+$") then table.insert(found, { text, (name:start()) }) end
+    end
+    inside = inside or kind:find("block$") ~= nil or kind:find("body$") ~= nil and not kind:find("class")
+    for child in node:iter_children() do
+      if child:named() then walk(child, inside) end
+    end
+  end
+  for _, tree in ipairs(parser:parse()) do walk(tree:root(), false) end
+  return found
+end
+
+local function find_symbol(buf, symbol)
+  for _, def in ipairs(definitions(buf)) do
+    if def[1] == symbol then return def[2] + 1 end
+  end
+  -- No parser, or not a definition: the first line with the word.
+  for row, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    if (" " .. line .. " "):find("[^%w_$]" .. vim.pesc(symbol) .. "[^%w_$]") then return row end
+  end
+end
+
+-- The note ------------------------------------------------------------------
+
+local function decorate(buf)
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  local root = roots[vim.api.nvim_buf_get_name(buf)] or vim.fn.getcwd()
+  local function mark(row, from, to, opts)
+    vim.api.nvim_buf_set_extmark(buf, ns, row, from, vim.tbl_extend("force", { end_col = to }, opts))
+  end
+  for i, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    local row = i - 1
+    local indent, box = line:match("^(%s*)%- %[([ x])%]")
+    if line:match("^#+ ") then
+      mark(row, 0, #line, { hl_group = "Title" })
+      mark(row, 0, #line:match("^#+ "), { conceal = "" })
+    elseif line:match("^%s*%?") then
+      mark(row, 0, #line, { hl_group = "DiagnosticWarn" })
+    elseif box then
+      local from = #indent
+      mark(row, from, from + 5, { hl_group = box == "x" and "Added" or "Directory" })
+      mark(row, from, from + 4, { conceal = "" })
+      mark(row, from + 4, from + 5, { conceal = box == "x" and "✓" or "○" })
+      if box == "x" then mark(row, from + 5, #line, { hl_group = "Comment", priority = 5000 }) end
+    end
+    for _, item in ipairs(links_in(line)) do
+      local known = #resolve(root, item.link.path) > 0
+      -- A line number promises that the file is there.
+      local new = not known and not item.link.first and creatable(item.link.path)
+      if known or new or item.link.first or item.link.symbol then
+        local hl = known and "Underlined" or new and "Added" or "DiagnosticError"
+        mark(row, item.from, item.to, { hl_group = hl })
+        mark(row, item.from, item.from + 1, { conceal = "" })
+        mark(row, item.to - 1, item.to, { conceal = "" })
+      end
+    end
+  end
+end
+
+local function save(buf)
+  if not vim.bo[buf].modified then return end
+  vim.fn.mkdir(vim.fs.dirname(vim.api.nvim_buf_get_name(buf)), "p")
+  vim.api.nvim_buf_call(buf, function()
+    local ok, err = pcall(vim.cmd, "silent noautocmd write")
+    if not ok then vim.notify("Note not saved: " .. err, vim.log.levels.ERROR) end
+  end)
+end
+
+local function close()
+  local win = float
+  float = nil
+  if win and vim.api.nvim_win_is_valid(win) then
+    local buf = vim.api.nvim_win_get_buf(win)
+    places[vim.api.nvim_buf_get_name(buf)] = vim.api.nvim_win_get_cursor(win)
+    save(buf)
+    vim.api.nvim_win_close(win, true)
+  end
+end
+
+local function open()
+  local path, name = note_for(0)
+  files = {}
+  origin = vim.api.nvim_get_current_win()
+  local buf = vim.fn.bufadd(path)
+  vim.fn.bufload(buf)
+  vim.bo[buf].buflisted = false
+  vim.bo[buf].swapfile = false
+  if vim.bo[buf].filetype ~= "plan" then vim.bo[buf].filetype = "plan" end
+  local new = vim.api.nvim_buf_line_count(buf) == 1 and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ""
+  if new then
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "# " .. name, "", "" })
+    vim.bo[buf].modified = false -- nothing written until there is something to keep
+  end
+  local width = math.min(90, math.floor(vim.o.columns * 0.85))
+  local height = math.floor(vim.o.lines * 0.7)
+  float = vim.api.nvim_open_win(buf, true, {
+    relative = "editor",
+    width = width,
+    height = height,
+    col = math.floor((vim.o.columns - width) / 2),
+    row = math.floor((vim.o.lines - height) / 2) - 1,
+    style = "minimal",
+    border = "rounded",
+    title = " " .. name .. " ",
+    footer = " enter: open link   space x: step   q: close ",
+    footer_pos = "right",
+  })
+  local wo = vim.wo[float][0]
+  wo.wrap, wo.linebreak, wo.breakindent = true, true, true
+  wo.conceallevel, wo.concealcursor = 2, "n"
+  wo.winfixbuf = true
+  local last = vim.api.nvim_buf_line_count(buf)
+  local at = places[path] or vim.api.nvim_buf_get_mark(buf, '"')
+  if new or at[1] < 1 or at[1] > last then at = { last, 0 } end
+  vim.api.nvim_win_set_cursor(float, at)
+  decorate(buf)
+  return buf
+end
+
+local function toggle()
+  if float and vim.api.nvim_win_is_valid(float) then close() else open() end
+end
+
+-- Follow the link under the cursor, else the next one on the line, else the first.
+local function follow()
+  local buf, col = vim.api.nvim_get_current_buf(), vim.api.nvim_win_get_cursor(0)[2]
+  local items = links_in(vim.api.nvim_get_current_line())
+  local item = vim.iter(items):find(function(i) return col < i.to end) or items[1]
+  if not item then return vim.notify("No link on this line") end
+  local link, root = item.link, roots[vim.api.nvim_buf_get_name(buf)] or vim.fn.getcwd()
+  local found = resolve(root, link.path)
+  local new = #found == 0
+  if new then
+    if link.first or not creatable(link.path) then
+      return vim.notify("No file " .. link.path, vim.log.levels.WARN)
+    end
+    found = new_paths(root, link.path)
+  end
+
+  local function go(file)
+    if not file then return end
+    if float then
+      close()
+      if origin and vim.api.nvim_win_is_valid(origin) then vim.api.nvim_set_current_win(origin) end
+    end
+    vim.cmd("normal! m'")
+    if new or real_file(0) ~= vim.uv.fs_realpath(file) then
+      local ok, err = pcall(vim.cmd.edit, vim.fn.fnameescape(vim.fn.fnamemodify(file, ":.")))
+      if not ok then return vim.notify(err, vim.log.levels.ERROR) end
+    end
+    if new then
+      vim.api.nvim_create_autocmd("BufWritePre", {
+        group = group, buffer = 0, once = true, desc = "Make the new file's folder",
+        callback = function() vim.fn.mkdir(vim.fs.dirname(file), "p") end,
+      })
+      return vim.notify("New file: " .. (vim.fs.relpath(root, file) or file))
+    end
+    local first = link.first
+    if link.symbol then
+      first = find_symbol(0, link.symbol)
+      if not first then vim.notify(link.symbol .. " isn't in this file any more", vim.log.levels.WARN) end
+    end
+    if not first then return end
+    local count = vim.api.nvim_buf_line_count(0)
+    if first > count then vim.notify("Line " .. first .. " is past the end of the file", vim.log.levels.WARN) end
+    first = math.max(1, math.min(first, count))
+    vim.api.nvim_win_set_cursor(0, { first, 0 })
+    vim.cmd("normal! ^zvzz")
+    local last = math.max(first, math.min(link.last or first, count))
+    vim.hl.range(0, ns, "Visual", { first - 1, 0 }, { last - 1, 0 }, { regtype = "V", timeout = 700 })
+  end
+
+  if #found == 1 then return go(found[1]) end
+  vim.ui.select(found, {
+    prompt = "Which " .. link.path .. "?",
+    format_item = function(file) return vim.fs.relpath(root, file) or file end,
+  }, go)
+end
+
+-- A plain line becomes a step; a step is ticked or unticked.
+local function step()
+  local line = vim.api.nvim_get_current_line()
+  local indent, box, rest = line:match("^(%s*)%- %[([ x])%](.*)$")
+  if box then
+    line = ("%s- [%s]%s"):format(indent, box == "x" and " " or "x", rest)
+  else
+    indent, rest = line:match("^(%s*)(.*)$")
+    line = indent .. "- [ ] " .. rest:gsub("^[-*] ", "")
+  end
+  vim.api.nvim_set_current_line(line)
+  if line:match("%] $") then vim.cmd("startinsert!") end
+end
+
+-- Put a link to this spot in the note, and type on after it. On the line of a
+-- definition the link uses its name, which survives edits; else the line.
+local function add()
+  local buf, file = vim.api.nvim_get_current_buf(), real_file(0)
+  if not file or vim.bo[buf].filetype == "plan" then return vim.notify("Not in a file") end
+  local first, last = vim.fn.line("v"), vim.fn.line(".")
+  local visual = vim.api.nvim_get_mode().mode:match("^[vV\22]") ~= nil
+  if first > last then first, last = last, first end
+  if visual then vim.cmd("normal! \27") end
+
+  local path = note_for(buf)
+  local link = vim.fs.relpath(vim.uv.fs_realpath(roots[path]) or roots[path], file) or vim.fn.fnamemodify(file, ":~")
+  if first ~= last then
+    link = link .. ":" .. first .. "-" .. last
+  else
+    local def = vim.iter(definitions(buf)):find(function(d) return d[2] + 1 == first end)
+    -- Not if the name would lead to an earlier definition.
+    link = link .. (def and find_symbol(buf, def[1]) == first and "#" .. def[1] or ":" .. first)
+  end
+  link = "`" .. link .. "` "
+
+  local note = open()
+  local row = vim.api.nvim_win_get_cursor(0)[1]
+  local line = vim.api.nvim_buf_get_lines(note, row - 1, row, false)[1]
+  if line:match("^# ") then
+    row = vim.api.nvim_buf_line_count(note)
+    line = vim.api.nvim_buf_get_lines(note, row - 1, row, false)[1]
+  end
+  if line:match("%S $") and not line:match("` $") then
+    -- A sentence left hanging ("it is imported from "): finish it.
+    vim.api.nvim_buf_set_lines(note, row - 1, row, false, { line .. link })
+  elseif line:match("^%s*$") then
+    vim.api.nvim_buf_set_lines(note, row - 1, row, false, { link })
+  else
+    vim.api.nvim_buf_set_lines(note, row, row, false, { link })
+    row = row + 1
+  end
+  vim.api.nvim_win_set_cursor(0, { row, 0 })
+  vim.cmd("startinsert!")
+end
+
+vim.api.nvim_create_autocmd("FileType", {
+  group = group,
+  pattern = "plan",
+  callback = function(ev)
+    local buf = ev.buf
+    -- Enter after a step starts the next one.
+    vim.bo[buf].comments = "b:- [ ]"
+    vim.bo[buf].formatoptions = "ro"
+    local function map(mode, lhs, rhs, desc, opts)
+      vim.keymap.set(mode, lhs, rhs, vim.tbl_extend("force", { buffer = buf, desc = desc }, opts or {}))
+    end
+    map("n", "<CR>", follow, "Follow the link")
+    map("n", "gf", follow, "Follow the link")
+    map("n", "<leader>x", step, "Add, tick or untick a step")
+    map("n", "q", function() if float then close() else vim.cmd("close") end end, "Close the note")
+    map("n", "j", "v:count ? 'j' : 'gj'", "Down", { expr = true })
+    map("n", "k", "v:count ? 'k' : 'gk'", "Up", { expr = true })
+    map("i", "<CR>", function()
+      -- On an empty step: no more steps.
+      return vim.api.nvim_get_current_line():match("^%s*%- %[ %] ?$") and "<C-o>0<C-o>D" or "<CR>"
+    end, "New line, or end the steps", { expr = true })
+    vim.api.nvim_clear_autocmds({ group = group, buffer = buf })
+    vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "BufReadPost" }, {
+      group = group, buffer = buf, callback = function() decorate(buf) end,
+    })
+    vim.api.nvim_create_autocmd({ "InsertLeave", "TextChanged" }, {
+      group = group, buffer = buf, callback = function() save(buf) end,
+    })
+    vim.api.nvim_create_autocmd("WinLeave", {
+      group = group, buffer = buf, callback = function() if float then vim.schedule(close) end end,
+    })
+    decorate(buf)
+  end,
+})
+
+vim.keymap.set("n", "<leader>n", toggle, { desc = "Plan note for this branch" })
+vim.keymap.set({ "n", "x" }, "<leader>N", add, { desc = "Add this spot to the plan note" })
