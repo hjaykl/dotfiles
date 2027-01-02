@@ -116,7 +116,7 @@ Installing something on Jacob's machine is his call. Say what you'd install and 
 3. nvm Node, then `install-npm.sh`
 4. the board's `npm ci`
 5. Rex (only a reminder: it's installed by hand)
-6. Claude Code, with its own lines in commits and pull requests turned off in `~/.claude/settings.json`, and its MCP servers (Kagi, Gitea when `GITEA_MCP_URL`/`GITEA_MCP_TOKEN` are set), then, only on a Mac that has asked for boxes, `box setup` (microsandbox, pinned, and the image), the browser for boxes and agentgateway (pinned) with `mcp-gateway setup`, then folder trust for agents (`agent-trust`)
+6. Claude Code, with its own lines in commits and pull requests turned off in `~/.claude/settings.json`, and its MCP servers (Kagi, only on a Mac without a gateway, as with pi's `web-search-kagi.ts` in 8; Gitea when `GITEA_MCP_URL`/`GITEA_MCP_TOKEN` are set), then, only on a Mac that has asked for boxes, `box setup` (microsandbox, pinned, and the image), the browser for boxes and agentgateway (pinned) with `mcp-gateway setup`, then folder trust for agents (`agent-trust`)
 7. Hunk
 8. pi and its extension links
 

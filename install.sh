@@ -115,7 +115,21 @@ fi
 # MCP servers (user scope, stored in ~/.claude.json). Secrets stay as ${VAR}
 # references, expanded from the environment when Claude starts.
 CLAUDE_BIN="$(command -v claude || echo "$HOME/.local/bin/claude")"
-if ! "$CLAUDE_BIN" mcp get kagi >/dev/null 2>&1; then
+# Searches go through the gateway ("tools", see Boxes below), which limits and logs them. So the
+# search server itself (Kagi) is added only on a Mac without one: Claude Code has no "tools", the
+# boxes part won't bring it, and local.json names none elsewhere (one that can't be read counts as
+# naming one). A direct one that is there beside a gateway is left, and said. The same for pi, below.
+boxes_wanted=false claude_tools=false gateway=false
+if [ "$(uname -m)" = arm64 ] && [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/box/wanted" ]; then boxes_wanted=true; fi
+if "$CLAUDE_BIN" mcp get tools >/dev/null 2>&1; then claude_tools=true; fi
+gateway_conf="${XDG_CONFIG_HOME:-$HOME/.config}/mcp-gateway/local.json"
+if $boxes_wanted || $claude_tools; then gateway=true
+elif [ -s "$gateway_conf" ] && ! jq -e '(.gateway // "") == ""' "$gateway_conf" >/dev/null 2>&1; then gateway=true; fi
+if "$CLAUDE_BIN" mcp get kagi >/dev/null 2>&1; then
+  ! $gateway || echo "==> Claude Code still has a direct search connection beside the gateway (to take it out: claude mcp remove --scope user kagi)."
+elif $gateway; then
+  $claude_tools || $boxes_wanted || echo "==> Claude Code isn't on this Mac's gateway yet, so it has no web search: mcp-gateway setup"
+else
   echo "==> Adding Kagi MCP server to Claude Code (needs KAGI_API_KEY in env)..."
   "$CLAUDE_BIN" mcp add --scope user --transport http kagi https://mcp.kagi.com/mcp \
     --header 'Authorization: Bearer ${KAGI_API_KEY}'
@@ -138,7 +152,7 @@ fi
 # itself, once, outside this repo:
 #   mkdir -p ~/.config/box && touch ~/.config/box/wanted
 # Without that file nothing below is installed or started, and what is there is left as it is.
-if [ "$(uname -m)" = arm64 ] && [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/box/wanted" ]; then
+if $boxes_wanted; then
   # microsandbox, pinned in .bin/lib/box-msb.sh, and the image. Then the logins: `box login`.
   echo "==> Setting up boxes..."
   "$DOTFILES_DIR/.bin/box" setup || echo "==> Boxes aren't ready yet (see above): box setup"
@@ -169,6 +183,7 @@ if [ "$(uname -m)" = arm64 ] && [ -e "${XDG_CONFIG_HOME:-$HOME/.config}/box/want
     chmod 755 "$agw.new"
     mv "$agw.new" "$agw"
   fi
+  mkdir -p "$HOME/.pi/agent" # pi itself comes later, and the setup tells it only if this is there
   "$HOME/.bin/mcp-gateway" setup || echo "==> mcp-gateway isn't running yet (see above)."
 else
   echo "==> No boxes: this Mac hasn't asked for them (mkdir -p ~/.config/box && touch ~/.config/box/wanted, and run this again)."
@@ -195,7 +210,8 @@ mkdir -p "$HOME/.pi/agent/extensions"
 # rex.ts: tells Rex this pi's status (wt-ui, agent_status), how to resume it after a
 # Rex restart, and whether its prompt holds a draft (Hunk notes wait for it).
 # web-search-kagi.ts: the web_search tool (Kagi; KAGI_API_KEY from ~/.env or
-# ~/.pi/agent/.env), with its helpers in lib/.
+# ~/.pi/agent/.env), with its helpers in lib/. Linked only on a Mac without a gateway,
+# as it goes to the search server directly (see Claude Code's MCP servers above).
 # dispatch.ts: tells the dispatcher what a pi it started is doing (its transcript,
 # replies, which messages arrived) and applies the run's access; idle in any other pi.
 # Skipped when ~/.pi/agent/extensions already is this repo's folder (an older
@@ -206,10 +222,17 @@ if [ "$(cd "$HOME/.pi/agent/extensions" && pwd -P)" != "$(cd "$DOTFILES_DIR/.pi/
   ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/rex.ts" "$HOME/.pi/agent/extensions/rex.ts"
   # Global instructions, shared with Claude Code (.agents/AGENTS.md).
   ln -sfn "$DOTFILES_DIR/.agents/AGENTS.md" "$HOME/.pi/agent/AGENTS.md"
-  ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/web-search-kagi.ts" "$HOME/.pi/agent/extensions/web-search-kagi.ts"
+  $gateway || ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/web-search-kagi.ts" "$HOME/.pi/agent/extensions/web-search-kagi.ts"
   ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/dispatch.ts" "$HOME/.pi/agent/extensions/dispatch.ts"
   ln -sfn "$DOTFILES_DIR/.pi/agent/extensions/lib" "$HOME/.pi/agent/extensions/lib"
   rm -f "$HOME/.pi/agent/extensions/workflow-modes"  # removed with Herdr
+fi
+if $gateway; then
+  pi_mcp="$HOME/.pi/agent/mcp.json" direct=""
+  [ ! -e "$HOME/.pi/agent/extensions/web-search-kagi.ts" ] || direct="~/.pi/agent/extensions/web-search-kagi.ts"
+  ! jq -e '.mcpServers.kagi' "$pi_mcp" >/dev/null 2>&1 || direct="${direct:+$direct and }kagi in ~/.pi/agent/mcp.json"
+  [ -z "$direct" ] || echo "==> pi still has a direct search connection beside the gateway: $direct."
+  jq -e '.mcpServers.tools' "$pi_mcp" >/dev/null 2>&1 || echo "==> pi isn't on this Mac's gateway yet: mcp-gateway setup"
 fi
 rm -f "$HOME/.pi/agent/extensions/herdr-agent-state.ts"  # installed by herdr
 
