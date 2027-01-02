@@ -178,6 +178,38 @@ check("a shell left by a restart is replaced", [b.length, b[0].window !== left.w
 await press("board")
 check("and back still goes", here(), ["a", work.windows[0]])
 
+
+// The same, in a tab he has split: what runs beside it is his.
+key(b[0], "q")
+await until(async () => (await boards()).length === 0)
+const split = await servers.a.call("session.new_window", { session_id: b[0].session, window_label: "board", focus: false, layout: { split: { direction: "horizontal", before: shell("board"), after: shell("his", ["/bin/sleep", "500"]) } } })
+await wait(1500)
+await press("board")
+b = await boards()
+const kept = (await servers.a.call("session.view", { session_id: b[0].session })).windows.find((w: Any) => w.window_id === split.window_id)
+check("one he has split stays, with both its panes, and is the board no more", [kept?.label, kept?.layers.flatMap((l: Any) => l.blocks.map((x: Any) => x.block_id))], ["shell", split.block_ids])
+check("and the board is in a new tab", [b.length, b[0].window !== split.window_id, here()], [1, true, ["a", b[0].window]])
+
+// A popup over a tab: he is in that tab.
+const popup = async (session: string, window: string) => {
+  const was = new Set((await servers.a.call("session.list_blocks", { session_id: session })).blocks.map((x: Any) => x.block_id))
+  await servers.a.call("session.focus_window", { session_id: session, window_id: window })
+  const { layer_id } = await servers.a.call("session.new_layer", { session_id: session, bounds: { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }, focus: true, layout: shell("lazygit") })
+  at.block = (await servers.a.call("session.list_blocks", { session_id: session })).blocks.find((x: Any) => !was.has(x.block_id)).block_id
+  return layer_id
+}
+await popup(b[0].session, b[0].window)
+await press("board")
+check("cmd+j in a popup over the board: back to the tab he came from", here(), ["a", work.windows[0]])
+await press("board")
+await press("board")
+check("and that tab is still the way back", here(), ["a", work.windows[0]])
+const over = await popup(work.session, work.windows[0])
+await press("board")
+await servers.a.call("session.close_layer", { session_id: work.session, layer_id: over })
+await press("board")
+check("from a popup over another tab: there, and back to that tab", here(), ["a", work.windows[0]])
+
 // ---- cmd+l
 await show("a", work.session, work.windows[0])
 claim({ kind: "lead", "rex.block": other.blocks[0], machine: "/a" })

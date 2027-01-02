@@ -52,12 +52,12 @@ local function must(value, err)
   return value
 end
 
--- The window of `view` that holds a block `is` says yes to, leaving out what
--- floats over it; and that block.
-local function window_with(view, is)
+-- The window of `view` that holds a block `is` says yes to, and that block.
+-- `tiled` leaves out what floats over a window.
+local function window_with(view, is, tiled)
   for _, window in ipairs(view and view.windows or {}) do
     for _, layer in ipairs(window.layers or {}) do
-      if layer.kind ~= "floating" then
+      if not (tiled and layer.kind == "floating") then
         for _, block in ipairs(layer.blocks or {}) do
           if is(block) then return window, block end
         end
@@ -77,7 +77,7 @@ local function tabs(ctx)
     if s.label == NAME then
       session = session or s.session_id
       for _, window in ipairs(must(own(ctx, "session.view", { session_id = s.session_id })).windows or {}) do
-        local _, block = window_with({ windows = { window } }, function(b) return b.label == NAME end)
+        local _, block = window_with({ windows = { window } }, function(b) return b.label == NAME end, true)
         if block then
           found[#found + 1] = { session = s.session_id, window = window.window_id, block = block.block_id, view = window }
         end
@@ -89,13 +89,15 @@ local function tabs(ctx)
 end
 
 -- After a restart of Rex the tab comes back with a login shell in the screen's
--- place. That one isn't the board: it goes, unless he runs something in it, and
--- then it only loses the name. True when it was such a one.
+-- place. That one isn't the board: it goes, unless he runs something in it or the
+-- tab has another pane (an agent Rex brought back, say), and then nothing is
+-- closed and it only loses the name. True when it was such a one.
 local function was_left(ctx, tab)
   local at = { session_id = tab.session, block_id = tab.block }
   local process = own(ctx, "com.superlogical.terminal.process", at)
   if not (process and process.child and process.child.name == "login") then return false end
-  if ((process.foreground or {}).argv0 or ""):sub(1, 1) == "-" then
+  local shared = window_with({ windows = { tab.view } }, function(b) return b.block_id ~= tab.block end)
+  if not shared and ((process.foreground or {}).argv0 or ""):sub(1, 1) == "-" then
     own(ctx, "session.close_window", { session_id = tab.session, window_id = tab.window })
   else
     own(ctx, "session.set_block_label", { session_id = tab.session, block_id = tab.block, label = "shell" })
@@ -189,7 +191,7 @@ local function back(ctx)
   end
 end
 
--- cmd+j.
+-- cmd+j. In a popup over the board's tab he is in that tab too.
 function M.toggle(ctx)
   local tab = the_tab(ctx)
   if not ctx.server and ctx.session_id == tab.session
@@ -202,7 +204,6 @@ function M.toggle(ctx)
     keep_from({
       server = ctx.server,
       session = ctx.session_id,
-      -- A key pressed in a popup: the tab under it is the one in view.
       window = window and window.window_id or view.active_window_id,
     })
   end
