@@ -10,17 +10,21 @@
 -- file that doesn't exist yet opens it as a new one, written when you save it.
 --
 -- A note can change on disk while it is open here (an agent, another nvim). What
--- was typed here and what was written there are merged, and nothing asks.
+-- was typed here and what was written there are merged, and nothing asks. Undo
+-- takes back what was typed here only: the undo history is made again with the
+-- other side's lines in every state of it.
 
 local notes = vim.fs.normalize("~/notes")
 -- With its real capitals: buffers are looked up by path.
 local DIR = vim.fs.joinpath(vim.uv.fs_realpath(notes) or notes, "plans")
+local STEPS = 200 -- undo steps kept when a note changes on disk; each takes time to make again
 local ns = vim.api.nvim_create_namespace("plan")
 local group = vim.api.nvim_create_augroup("plan", {})
 local roots = {} ---@type table<string, string> note -> the checkout its links are in
 local files = {} ---@type table<string, string[]> checkout -> its files, while a note is open
 local places = {} ---@type table<string, integer[]> note -> where the cursor was
 local synced = {} ---@type table<integer, string[]> note's buffer -> its lines when it last matched the disk
+local reread = {} ---@type table<integer, string[]> note's buffer -> `synced` before nvim read it again, until `settle`
 local float ---@type integer?
 local origin ---@type integer? the window the note was opened from
 
@@ -204,42 +208,198 @@ local function on_disk(buf)
   return text and vim.split((text:gsub("\r\n", "\n"):gsub("\n$", "")), "\n") or nil
 end
 
+local function changes(a, b)
+  return vim.text.diff(table.concat(a, "\n") .. "\n", table.concat(b, "\n") .. "\n",
+    { result_type = "indices" }) --[[@as integer[][] ]]
+end
+
+-- Where each line of `a` that is also in `b` is there. The ends count as such lines.
+---@return table<integer, integer>
+local function matches(a, b)
+  local at, row, shift = { [0] = 0, [#a + 1] = #b + 1 }, 1, 0
+  for _, h in ipairs(changes(a, b)) do
+    local from = h[2] == 0 and h[1] + 1 or h[1]
+    for i = row, from - 1 do at[i] = i + shift end
+    row, shift = from + h[2], shift + h[4] - h[2]
+  end
+  for i = row, #a do at[i] = i + shift end
+  return at
+end
+
+-- All of both, and once what they share.
+local function union(a, b)
+  if #a == 0 or #b == 0 then return #a == 0 and b or a end
+  local at, out, last = matches(a, b), {}, 0
+  for i = 1, #a + 1 do
+    if at[i] then
+      vim.list_extend(out, b, last + 1, at[i] - 1)
+      last = at[i]
+    end
+    table.insert(out, a[i])
+  end
+  return out
+end
+
 -- Both sides' changes since `base`. Where they touch the same lines, both are kept.
 local function merge(mine, base, theirs)
-  local paths = {}
-  for i, lines in ipairs({ mine, base, theirs }) do
-    paths[i] = vim.fn.tempname()
-    vim.fn.writefile(lines, paths[i])
+  local in_mine, in_theirs = matches(base, mine), matches(base, theirs)
+  local out, m, t = {}, 0, 0
+  -- Rows of `theirs` that were taken out here, and rows of `mine` taken out there.
+  local gone_mine, gone_theirs = {}, {}
+  for i = 1, #base do
+    if in_mine[i] and not in_theirs[i] then gone_theirs[in_mine[i]] = true end
+    if in_theirs[i] and not in_mine[i] then gone_mine[in_theirs[i]] = true end
   end
-  local out = vim.system({ "git", "merge-file", "-p", "--union", unpack(paths) }, { text = true }):wait()
-  vim.iter(paths):each(vim.fn.delete)
-  if out.code ~= 0 then error("couldn't merge it with the file: " .. out.stderr) end
-  return vim.split((out.stdout:gsub("\n$", "")), "\n")
+  for i = 1, #base + 1 do
+    local to_m, to_t = in_mine[i], in_theirs[i]
+    if to_m and to_t then
+      local typed, written = {}, {}
+      for row = m + 1, to_m - 1 do
+        if not gone_theirs[row] then table.insert(typed, mine[row]) end
+      end
+      for row = t + 1, to_t - 1 do
+        if not gone_mine[row] then table.insert(written, theirs[row]) end
+      end
+      -- Written above a line that was changed here: it stays above.
+      local above = #written > 0 and gone_mine[to_t - 1] and not gone_mine[t + 1]
+      vim.list_extend(out, above and union(typed, written) or union(written, typed))
+      table.insert(out, base[i])
+      m, t = to_m, to_t
+    end
+  end
+  return out
+end
+
+-- Change only the lines that differ, from the last, so that undo goes to them.
+local function put(buf, lines)
+  for _, h in ipairs(vim.iter(changes(lines_of(buf), lines)):rev():totable()) do
+    local from = h[2] == 0 and h[1] or h[1] - 1
+    vim.api.nvim_buf_set_lines(buf, from, from + h[2], false, vim.list_slice(lines, h[3], h[3] + h[4] - 1))
+  end
+end
+
+-- Make the undo history these states, and show the one at `at`.
+local function set_history(buf, states, at)
+  local levels = vim.api.nvim_get_option_value("undolevels", { buf = buf, scope = "local" })
+  vim.bo[buf].undolevels = -1 -- a change now drops the history
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, states[1])
+  for i = 2, #states do
+    vim.bo[buf].undolevels = levels -- setting it ends the undo step
+    put(buf, states[i])
+  end
+  vim.bo[buf].undolevels = levels
+  vim.api.nvim_buf_call(buf, function()
+    for _ = at, #states - 1 do vim.cmd("silent noautocmd undo") end
+  end)
+end
+
+-- Bring what was written outside, from `base` to `theirs`, into the buffer and into
+-- every state undo and redo can reach, so that none of them takes it away again.
+local function rebase(buf, base, theirs)
+  local mine, views = lines_of(buf), {}
+  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+    views[win] = vim.api.nvim_win_call(win, vim.fn.winsaveview)
+  end
+  local states, at = {}, 1
+  local ok = pcall(vim.api.nvim_buf_call, buf, function()
+    local tree = vim.fn.undotree(buf)
+    local steps = { 0 }
+    for _, entry in ipairs(tree.entries) do table.insert(steps, entry.seq) end
+    local now = vim.iter(ipairs(steps)):find(function(_, seq) return seq == tree.seq_cur end) or 1
+    steps = vim.list_slice(steps, math.max(1, now - STEPS), now + STEPS)
+    for _, seq in ipairs(steps) do
+      vim.cmd("silent noautocmd undo " .. seq)
+      local state = merge(lines_of(buf), base, theirs)
+      if not vim.deep_equal(state, states[#states]) then table.insert(states, state) end
+      if seq == tree.seq_cur then at = #states end
+    end
+  end)
+  local merged = merge(mine, base, theirs)
+  -- What is shown matters more than the history.
+  if not ok or not vim.deep_equal(states[at], merged) then states, at = { merged }, 1 end
+  set_history(buf, states, at)
+  -- The cursor stays on its line.
+  local now = matches(mine, merged)
+  local function moved(row)
+    for i = row, 1, -1 do
+      if now[i] then return math.min(now[i] + row - i, #merged) end
+    end
+    return math.min(row, #merged)
+  end
+  for win, view in pairs(views) do
+    view.lnum, view.topline = moved(view.lnum), moved(view.topline)
+    vim.api.nvim_win_call(win, function() vim.fn.winrestview(view) end)
+  end
+  decorate(buf)
+end
+
+-- nvim read the note again, which left the text from before in the undo history.
+local function settle(buf)
+  local base = reread[buf]
+  reread[buf] = nil
+  if not base or not vim.api.nvim_buf_is_loaded(buf) then return end
+  rebase(buf, base, synced[buf])
+  vim.bo[buf].modified = not vim.deep_equal(lines_of(buf), synced[buf])
+end
+
+-- The buffer holds what is on disk: read for the first time, or again.
+local function was_read(buf)
+  local lines = lines_of(buf)
+  if synced[buf] and not vim.deep_equal(synced[buf], lines) then reread[buf] = reread[buf] or synced[buf] end
+  synced[buf] = lines
+  if not reread[buf] then return end
+  -- The history can't be changed while nvim reads, nor while he types: then the
+  -- next save does it.
+  vim.schedule(function()
+    if not vim.api.nvim_get_mode().mode:match("^[iR]") then settle(buf) end
+  end)
 end
 
 -- Bring in what was written to the file since it last matched the buffer.
 local function absorb(buf)
+  settle(buf)
   local base, theirs = synced[buf], on_disk(buf)
   if not base or not theirs or vim.deep_equal(base, theirs) then return end
-  local mine = lines_of(buf)
-  local merged = merge(mine, base, theirs)
-  -- Only the lines that differ, from the last, so that the cursor stays on its line.
-  local hunks = vim.text.diff(table.concat(mine, "\n") .. "\n", table.concat(merged, "\n") .. "\n",
-    { result_type = "indices" }) --[[@as integer[][] ]]
-  for _, h in ipairs(vim.iter(hunks):rev():totable()) do
-    local from = h[2] == 0 and h[1] or h[1] - 1
-    vim.api.nvim_buf_set_lines(buf, from, from + h[2], false, vim.list_slice(merged, h[3], h[3] + h[4] - 1))
-  end
+  rebase(buf, base, theirs)
   synced[buf] = theirs
 end
 
-local function save(buf)
+local save ---@type fun(buf: integer)
+
+-- Until the note is saved, or nvim stops to ask when something else makes the file.
+local function no_file(buf)
+  vim.bo[buf].buftype = "acwrite"
+  vim.api.nvim_create_autocmd("BufWriteCmd", {
+    group = group, buffer = buf, callback = function(ev)
+      -- :w before anything is typed makes the note as it is.
+      if ev.match == vim.api.nvim_buf_get_name(buf) then
+        vim.bo[buf].modified = true
+        return save(buf)
+      end
+      -- A copy elsewhere (:w other.md).
+      vim.bo[buf].buftype = ""
+      local ok, err = pcall(vim.cmd, { cmd = "write", args = { ev.file }, bang = vim.v.cmdbang == 1,
+        magic = { file = false }, mods = { noautocmd = true } })
+      vim.bo[buf].buftype = "acwrite"
+      if not ok then vim.notify(err, vim.log.levels.ERROR) end
+    end,
+  })
+end
+
+-- The note has a file now, or is about to.
+local function has_file(buf)
+  vim.bo[buf].buftype = ""
+  vim.api.nvim_clear_autocmds({ group = group, buffer = buf, event = "BufWriteCmd" })
+end
+
+function save(buf)
+  settle(buf)
   if not vim.bo[buf].modified then return end
   vim.fn.mkdir(vim.fs.dirname(vim.api.nvim_buf_get_name(buf)), "p")
   vim.api.nvim_buf_call(buf, function()
     local ok, err = pcall(function()
       absorb(buf)
-      vim.bo[buf].buftype = ""
+      has_file(buf)
       -- With !, as what changed on disk is in the buffer now.
       vim.cmd("silent noautocmd write!")
       synced[buf] = lines_of(buf)
@@ -251,11 +411,13 @@ end
 -- Show what is on disk now, and keep what was typed here and isn't saved.
 local function refresh(buf)
   if vim.bo[buf].modified then return save(buf) end
-  local disk = on_disk(buf)
-  if not disk or vim.deep_equal(disk, synced[buf]) then return end
-  vim.bo[buf].buftype = ""
+  settle(buf)
+  local base, disk = synced[buf], on_disk(buf)
+  if not disk or vim.deep_equal(disk, base) then return end
+  has_file(buf)
   vim.api.nvim_buf_call(buf, function() vim.cmd("silent noautocmd edit!") end)
-  synced[buf] = lines_of(buf)
+  synced[buf], reread[buf] = lines_of(buf), base
+  settle(buf)
 end
 
 local function close()
@@ -281,12 +443,11 @@ local function open()
   refresh(buf)
   local new = vim.api.nvim_buf_line_count(buf) == 1 and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ""
   if new then
-    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "# " .. name, "", "" })
+    set_history(buf, { { "# " .. name, "", "" } }, 1)
     vim.bo[buf].modified = false -- nothing written until there is something to keep
     if not vim.uv.fs_stat(path) then
       synced[buf] = lines_of(buf)
-      -- Until it is saved, or nvim stops to ask when something else makes the file.
-      vim.bo[buf].buftype = "acwrite"
+      no_file(buf)
     end
   end
   local width = math.min(90, math.floor(vim.o.columns * 0.85))
@@ -455,8 +616,11 @@ vim.api.nvim_create_autocmd("FileType", {
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "BufReadPost" }, {
       group = group, buffer = buf, callback = function() decorate(buf) end,
     })
-    -- Read again, by nvim or by him, or written by him.
-    vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost" }, {
+    -- Read again, by nvim or by him.
+    vim.api.nvim_create_autocmd("BufReadPost", {
+      group = group, buffer = buf, callback = function() was_read(buf) end,
+    })
+    vim.api.nvim_create_autocmd("BufWritePost", {
       group = group, buffer = buf, callback = function() synced[buf] = lines_of(buf) end,
     })
     vim.api.nvim_create_autocmd("BufWritePre", {
@@ -473,7 +637,8 @@ vim.api.nvim_create_autocmd("FileType", {
     vim.api.nvim_create_autocmd("WinLeave", {
       group = group, buffer = buf, callback = function() if float then vim.schedule(close) end end,
     })
-    if not vim.bo[buf].modified then synced[buf] = lines_of(buf) end
+    if not vim.bo[buf].modified then was_read(buf) end
+    if vim.bo[buf].buftype == "acwrite" then no_file(buf) end
     decorate(buf)
   end,
 })
