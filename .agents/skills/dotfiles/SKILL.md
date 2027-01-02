@@ -61,7 +61,7 @@ You may be working in some other project when this comes up. Make the change in 
 |---|---|
 | Rex `init.lua` / `board/` / `agents/` | `rex config check`, then `rex config reload`. Try one action first with `rex do ~/.config/rex/init.lua --action <name> …`. Agent tools: `rex do ~/.config/rex/agents/test/run.lua`; `board_here`: `rex do ~/.config/rex/test/board_here.lua`. `board_tab`: `test/board_tab.sh <scratch>` there, on throwaway servers. |
 | `.config/rex/dispatch/` | `rex config reload` for the actions. The listening script keeps the code it started with: after a change to `daemon.lua`, `ops.lua`, `reduce.lua` or an adapter, also `kill "$(cat ~/.local/state/dispatch/daemon.lock/script)"`, and its keeper starts it again within seconds; runs go on. Test with `test/all.sh <scratch>` there. |
-| nvim | `:restart` in nvim (0.12), or quit and reopen. Don't restart Jacob's nvim without asking. Test headless with `nvim --headless -c 'qa'` (errors print). |
+| nvim | `:restart` in nvim (0.12), or quit and reopen. Don't restart Jacob's nvim without asking. Test headless with `nvim --headless -c 'qa'` (errors print). The notes popup (`plugin/plan.lua`): `test/plan-note.py`, a few seconds, on what happens when a note changes on disk. |
 | zsh | New shells pick it up. Check with `zsh -n ~/.zshrc`. Don't `exec zsh` in Jacob's panes. |
 | git, lazygit, yazi, Hunk, wt | Next time they start. lazygit is a Rex popup, so it starts fresh each time. yazi is only the fallback for cmd+e, on Rex servers without the file browser. |
 | bat theme | `bat cache --build` |

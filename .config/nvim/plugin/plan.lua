@@ -8,6 +8,9 @@
 -- Links are in backticks: `src/auth.ts`, `auth.ts:30`, `auth.ts:30-42`,
 -- `auth.ts L30`, `auth.ts#verifyToken`. A partial path is enough. A link to a
 -- file that doesn't exist yet opens it as a new one, written when you save it.
+--
+-- A note can change on disk while it is open here (an agent, another nvim). What
+-- was typed here and what was written there are merged, and nothing asks.
 
 local notes = vim.fs.normalize("~/notes")
 -- With its real capitals: buffers are looked up by path.
@@ -17,6 +20,7 @@ local group = vim.api.nvim_create_augroup("plan", {})
 local roots = {} ---@type table<string, string> note -> the checkout its links are in
 local files = {} ---@type table<string, string[]> checkout -> its files, while a note is open
 local places = {} ---@type table<string, integer[]> note -> where the cursor was
+local synced = {} ---@type table<integer, string[]> note's buffer -> its lines when it last matched the disk
 local float ---@type integer?
 local origin ---@type integer? the window the note was opened from
 
@@ -189,13 +193,69 @@ local function decorate(buf)
   end
 end
 
+local function lines_of(buf) return vim.api.nvim_buf_get_lines(buf, 0, -1, false) end
+
+-- The note's lines on disk, or nil without a file.
+local function on_disk(buf)
+  local file = io.open(vim.api.nvim_buf_get_name(buf), "rb")
+  if not file then return end
+  local text = file:read("*a")
+  file:close()
+  return text and vim.split((text:gsub("\r\n", "\n"):gsub("\n$", "")), "\n") or nil
+end
+
+-- Both sides' changes since `base`. Where they touch the same lines, both are kept.
+local function merge(mine, base, theirs)
+  local paths = {}
+  for i, lines in ipairs({ mine, base, theirs }) do
+    paths[i] = vim.fn.tempname()
+    vim.fn.writefile(lines, paths[i])
+  end
+  local out = vim.system({ "git", "merge-file", "-p", "--union", unpack(paths) }, { text = true }):wait()
+  vim.iter(paths):each(vim.fn.delete)
+  if out.code ~= 0 then error("couldn't merge it with the file: " .. out.stderr) end
+  return vim.split((out.stdout:gsub("\n$", "")), "\n")
+end
+
+-- Bring in what was written to the file since it last matched the buffer.
+local function absorb(buf)
+  local base, theirs = synced[buf], on_disk(buf)
+  if not base or not theirs or vim.deep_equal(base, theirs) then return end
+  local mine = lines_of(buf)
+  local merged = merge(mine, base, theirs)
+  -- Only the lines that differ, from the last, so that the cursor stays on its line.
+  local hunks = vim.text.diff(table.concat(mine, "\n") .. "\n", table.concat(merged, "\n") .. "\n",
+    { result_type = "indices" }) --[[@as integer[][] ]]
+  for _, h in ipairs(vim.iter(hunks):rev():totable()) do
+    local from = h[2] == 0 and h[1] or h[1] - 1
+    vim.api.nvim_buf_set_lines(buf, from, from + h[2], false, vim.list_slice(merged, h[3], h[3] + h[4] - 1))
+  end
+  synced[buf] = theirs
+end
+
 local function save(buf)
   if not vim.bo[buf].modified then return end
   vim.fn.mkdir(vim.fs.dirname(vim.api.nvim_buf_get_name(buf)), "p")
   vim.api.nvim_buf_call(buf, function()
-    local ok, err = pcall(vim.cmd, "silent noautocmd write")
+    local ok, err = pcall(function()
+      absorb(buf)
+      vim.bo[buf].buftype = ""
+      -- With !, as what changed on disk is in the buffer now.
+      vim.cmd("silent noautocmd write!")
+      synced[buf] = lines_of(buf)
+    end)
     if not ok then vim.notify("Note not saved: " .. err, vim.log.levels.ERROR) end
   end)
+end
+
+-- Show what is on disk now, and keep what was typed here and isn't saved.
+local function refresh(buf)
+  if vim.bo[buf].modified then return save(buf) end
+  local disk = on_disk(buf)
+  if not disk or vim.deep_equal(disk, synced[buf]) then return end
+  vim.bo[buf].buftype = ""
+  vim.api.nvim_buf_call(buf, function() vim.cmd("silent noautocmd edit!") end)
+  synced[buf] = lines_of(buf)
 end
 
 local function close()
@@ -218,10 +278,16 @@ local function open()
   vim.bo[buf].buflisted = false
   vim.bo[buf].swapfile = false
   if vim.bo[buf].filetype ~= "plan" then vim.bo[buf].filetype = "plan" end
+  refresh(buf)
   local new = vim.api.nvim_buf_line_count(buf) == 1 and vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] == ""
   if new then
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "# " .. name, "", "" })
     vim.bo[buf].modified = false -- nothing written until there is something to keep
+    if not vim.uv.fs_stat(path) then
+      synced[buf] = lines_of(buf)
+      -- Until it is saved, or nvim stops to ask when something else makes the file.
+      vim.bo[buf].buftype = "acwrite"
+    end
   end
   local width = math.min(90, math.floor(vim.o.columns * 0.85))
   local height = math.floor(vim.o.lines * 0.7)
@@ -389,12 +455,25 @@ vim.api.nvim_create_autocmd("FileType", {
     vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "BufReadPost" }, {
       group = group, buffer = buf, callback = function() decorate(buf) end,
     })
+    -- Read again, by nvim or by him, or written by him.
+    vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost" }, {
+      group = group, buffer = buf, callback = function() synced[buf] = lines_of(buf) end,
+    })
+    vim.api.nvim_create_autocmd("BufWritePre", {
+      group = group, buffer = buf, callback = function() absorb(buf) end,
+    })
+    -- Changed on disk with unsaved words here: nvim would ask which to lose. The
+    -- next save merges them.
+    vim.api.nvim_create_autocmd("FileChangedShell", {
+      group = group, buffer = buf, callback = function() vim.v.fcs_choice = "" end,
+    })
     vim.api.nvim_create_autocmd({ "InsertLeave", "TextChanged" }, {
       group = group, buffer = buf, callback = function() save(buf) end,
     })
     vim.api.nvim_create_autocmd("WinLeave", {
       group = group, buffer = buf, callback = function() if float then vim.schedule(close) end end,
     })
+    if not vim.bo[buf].modified then synced[buf] = lines_of(buf) end
     decorate(buf)
   end,
 })
