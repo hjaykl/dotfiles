@@ -61,6 +61,7 @@ command) # --- One command, on a commit
 run -- sh -c 'echo out; echo err >&2; exit 37'
 is "its own exit code and output" "$rc $out" "37 out"
 is "  its errors apart from that" "$(grep -c '^err$' "$tmp/err")" 1
+run -- jq -c .attribution /home/node/.claude/settings.json; is "the image has Claude sign nothing" "$rc $out" '0 {"commit":"","pr":"","sessionUrl":false}'
 run -- cat a.txt; is "what is committed, not what is edited" "$rc $out" "0 two"
 run --commit "$first" -- sh -c 'cat a.txt; git rev-parse HEAD; git status --porcelain'
 is "the commit it is given, in a clean clone" "$rc $out" "0 one
@@ -247,7 +248,7 @@ for u in https://example.com/ https://api.anthropic.com/ https://releases.fx.sh/
 done
 command -v lsof; fx --version | grep -oE '[0-9.]+' | head -1; jq -c '[.auto_upgrade, .permission_mode]' ~/.fx/settings.json
 curl -sN -m 1 http://127.0.0.1:PORT/slow
-echo done > made.txt; git add made.txt; git commit -qm made; node --version | cut -d. -f1
+echo done > made.txt; git add made.txt; git -c user.name=fx -c user.email=fx@box commit -qm made; node --version | cut -d. -f1
 IN
 turn fx --id "$id" --memory 2G "$(sed "s/OTHER/$other/g; s/PORT/$port/" "$tmp/look.sh")"
 is "a turn in a terminal: nobody is asked, a placeholder is all it holds, and nothing else is reached" "$rc $ran" "0 holds \$MSB_BOX_MODEL_KEY
@@ -263,9 +264,10 @@ is "  the placeholder sent straight is refused" "$(curl -s -m 5 -H 'Authorizatio
 is "  and the other port heard nothing" "$(cat "$tmp/other-asked" 2>/dev/null)" ""
 is "the terminal is told what fx does" "$(grep -aqF '7501;state=' "$tmp/shown" && echo told)" told
 is "its VM is stopped after" "$(state)" stopped
-: > "$tmp/asked"; turn --resume "$id" "git log -1 --format=%s"
+: > "$tmp/asked"; turn --resume "$id" "git log -1 --format=%s; git -c user.name=fx -c user.email=fx@box commit -q --allow-empty -m again"
 is "box --resume: the same conversation, and its model again" "$rc $ran $(grep ^key "$tmp/asked" | sort -u)" "0 made key /v1/chat/completions host.microsandbox.internal:PORT 2"
-"$box" pull "$id" 2>"$tmp/pulled" || cat "$tmp/pulled"; is "its commit comes out" "$(git log -1 --format=%s "box/$id")" made
+"$box" pull "$id" 2>"$tmp/pulled" || cat "$tmp/pulled"; is "its commits come out" "$(git log -2 --format=%s "box/$id" | xargs)" "again made"
+is "  the repo's own identity on both, author and committer, though fx gave another" "$(git log -2 --format='%an <%ae> %cn <%ce>' "box/$id" | sort -u)" "Test <test@example.invalid> Test <test@example.invalid>"
 is "  and its conversation" "$("$box" conversation "$id" 2>/dev/null | grep -q 'Run <<git log' && echo there)" there
 "$box" rm "$id" 2>/dev/null; is "it can be deleted" "$? $(state)" "0 "
 else # ended from outside while its VM starts: never left running with nobody in it

@@ -115,9 +115,12 @@ vm_put() { # vm folder files...
 }
 vm_command() { "$MSB" exec --no-tty --no-stdin "$1" -- sh -c 'chmod 755 "$1"; ln -sfn "$1" "/usr/local/bin/$2"' sh "$2" "$3"; } # vm path name
 vm_drop_file() { "$MSB" exec --no-tty --no-stdin "$1" -- rm -f "$2"; } # vm path: as root, whose file it is
-vm_terminal() { # vm folder words...: run it in this terminal
-  local vm="$1" dir="$2"; shift 2
-  "$MSB" exec -t -u node -w "$dir" -e HOME=/home/node -e COLORTERM=truecolor "$vm" -- "$@"
+# Git takes whose commits they are from its environment before all else but --author: fx's model
+# once wrote `git -c user.name=fx commit`, which the clone's own settings don't hold against.
+vm_terminal() { # vm folder name email words...: run it in this terminal; no name: git's settings
+  local vm="$1" dir="$2" name="$3" email="$4"; shift 4
+  "$MSB" exec -t -u node -w "$dir" -e HOME=/home/node -e COLORTERM=truecolor \
+    ${name:+-e "GIT_AUTHOR_NAME=$name" -e "GIT_AUTHOR_EMAIL=$email" -e "GIT_COMMITTER_NAME=$name" -e "GIT_COMMITTER_EMAIL=$email"} "$vm" -- "$@"
 }
 
 # Whether an agent is in it, in some terminal of this Mac: 0 yes, 1 no, else unknown.

@@ -85,7 +85,7 @@ fx_image="box-fx-$({ echo "$image"; cat "$lib/box-fx.sh"; } | shasum -a 256 | cu
 fx_browsers_image="box-fxbrowsers-$({ echo "$browsers_image"; cat "$lib/box-fx.sh"; } | shasum -a 256 | cut -c1-12)"
 playwright="$(sed -n 's/^playwright=//p' "$lib/box-browsers.sh")"
 
-# What is known of a box is a file each in its folder: agent, repo, branch, base.
+# What is known of a box is a file each in its folder: agent, repo, branch, base, author (name, email).
 known() { cat "$boxes/$id/$1"; }
 
 find_box() { # ID or the start of one: sets id, vm
@@ -262,7 +262,9 @@ until_attached() {
 
 # In this terminal until the agent ends. A closed tab ends box and not the VM.
 agent() { # words for the agent...
-  local flag=--session-id kind rc=0 no watcher attaching; kind="$(known agent)"
+  local flag=--session-id kind rc=0 no watcher attaching name="" email=""; kind="$(known agent)"
+  # A box made before there was this file keeps to its clone's settings.
+  [ ! -f "$boxes/$id/author" ] || { name="$(sed -n 1p "$boxes/$id/author")"; email="$(sed -n 2p "$boxes/$id/author")"; }
   if [ -f "$boxes/$id/browser" ]; then
     gate_start "$boxes/$id/browser.sock" "$boxes/$id/browser.log" "$id" || say "the browser on this Mac didn't start, so there is none in the box"
   fi
@@ -275,16 +277,16 @@ agent() { # words for the agent...
     # Claude refuses --session-id for a conversation there is, and --resume for none.
     if vm_run "$vm" sh -c 'ls /home/node/.claude/projects/*/"$1".jsonl' sh "$id" >/dev/null 2>&1; then flag=--resume; fi
     until_attached; started=0; trap - INT
-    vm_terminal "$vm" /work/repo claude --dangerously-skip-permissions $flag "$id" "$@" || rc=$?
+    vm_terminal "$vm" /work/repo "$name" "$email" claude --dangerously-skip-permissions $flag "$id" "$@" || rc=$?
   elif [ "$kind" = fx ]; then
     # fx names its conversations itself. Not --continue, which knows only those of its own screen.
     flag=""; ! vm_run "$vm" sh -c 'ls "$1"/v2/*/log.jsonl' sh "$(talks)" >/dev/null 2>&1 || flag="--resume last"
     until_attached; started=0; trap - INT
     # shellcheck disable=SC2086
-    vm_terminal "$vm" /work/repo env SHELL=/bin/bash FX_AUTO_UPGRADE=0 fx --permission-mode full-access $flag "$@" || rc=$?
+    vm_terminal "$vm" /work/repo "$name" "$email" env SHELL=/bin/bash FX_AUTO_UPGRADE=0 fx --permission-mode full-access $flag "$@" || rc=$?
   else
     until_attached; started=0; trap - INT
-    vm_terminal "$vm" /work/repo pi --approve --session-id "$id" "$@" || rc=$?
+    vm_terminal "$vm" /work/repo "$name" "$email" pi --approve --session-id "$id" "$@" || rc=$?
   fi
   kill $watcher $attaching 2>/dev/null || true
   gate_end
@@ -444,6 +446,7 @@ new() { # claude|pi|fx words...
   [ -z "$socket" ] || echo "$socket" > "$folder/socket"
   [ -z "$model_port" ] || echo "$model_port" > "$folder/port"
   [ -z "$mac_browser" ] || touch "$folder/browser"
+  { git config user.name || echo box; git config user.email || echo box@localhost; } > "$folder/author"
   echo "$kind" > "$folder/agent"
   made=1
   TMPDIR="$pack" vm_create "$vm" "$image" "$memory" "$reach" "$logins" "$pack/bundle" /in.bundle "$proxy_root" "$socket" "$environment" "${mac_browser:+$folder/browser.sock}" "$cores" ||
@@ -457,7 +460,7 @@ new() { # claude|pi|fx words...
     for note in "$HOME/.claude/CLAUDE.md" "$HOME/.pi/agent/AGENTS.md" "$HOME/.fx/AGENTS.md"; do
       [ ! -f "$note" ] || WHO="$5" perl -pi -e "s/\@WHO\@/\$ENV{WHO}/g" "$note"
     done' \
-    sh "$branch" "box/$id" "$(git config user.name || echo box)" "$(git config user.email || echo box@localhost)" "$(git config user.name || echo "whoever started you")" || die "the clone in the VM failed"
+    sh "$branch" "box/$id" "$(sed -n 1p "$folder/author")" "$(sed -n 2p "$folder/author")" "$(git config user.name || echo "whoever started you")" || die "the clone in the VM failed"
   vm_drop_file "$vm" /in.bundle || true
   [ -z "$socket" ] || vm_socket "$vm" || die "the socket couldn't be put in the VM"
   [ -z "$model_port" ] || vm_port "$vm" "$model_port" || die "the port of this Mac couldn't be put in the VM"

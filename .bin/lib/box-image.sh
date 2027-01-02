@@ -25,6 +25,7 @@ A small VM of your own, made by @WHO@, with a clone of a repo in /work/repo. You
 full rights in here, and nothing of the Mac it runs on is reachable.
 
 - Work on the branch you start on, and commit: @WHO@ collects your commits.
+- Commit with plain `git commit`: the author is set already, so give no other. No line in a commit or a pull request says which agent or model wrote it.
 - There is no remote: push, fetch and `gh` can't work. `origin/<branch>` is where you started.
 - The network reaches your model, the npm registry and what is named below, nothing else. Don't look for a way around it.
 - What you don't commit is not collected. Say at the end what you did and what is left.
@@ -60,9 +61,10 @@ export default function (pi: any) {
 }
 STATUS
 
-# No first-run questions: the VM is the limit, so no permission prompts either.
+# No first-run questions: the VM is the limit, so no permission prompts either. attribution: Claude
+# signs its commits and pull requests without it (pi and fx add nothing by themselves).
 echo '{"hasCompletedOnboarding":true,"theme":"dark","projects":{"/work/repo":{"hasTrustDialogAccepted":true}}}' > /home/node/.claude.json
-echo '{"skipDangerousModePermissionPrompt":true,"env":{"DISABLE_AUTOUPDATER":"1","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1"}}' > /home/node/.claude/settings.json
+echo '{"skipDangerousModePermissionPrompt":true,"env":{"DISABLE_AUTOUPDATER":"1","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1"},"attribution":{"commit":"","pr":"","sessionUrl":false}}' > /home/node/.claude/settings.json
 echo '{"defaultProvider":"vercel-ai-gateway","defaultModel":"anthropic/claude-opus-4.8"}' > /home/node/.pi/agent/settings.json
 chown -R node:node /work /home/node
 git --version; claude --version; echo "pi $(pi --version 2>/dev/null)"

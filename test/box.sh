@@ -10,7 +10,7 @@
 # the bash this runs in: `/bin/bash test/box.sh` is macOS's 3.2, `bash test/box.sh` the one on the PATH.
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-groups="in gateway settings refused out back limits browsers run program fx fx-settings fx-images wakes overlap rm keeps-work keeps-saves keeps-short lock alone setup login"
+groups="in gateway settings signs refused out back limits browsers run program fx fx-settings fx-images wakes overlap rm keeps-work keeps-saves keeps-short lock alone setup login"
 if [ $# -eq 0 ]; then
   logs="$(mktemp -d)"; trap 'rm -rf "$logs"' EXIT; pids=""; failed=0
   for g in $groups; do "$BASH" "$0" "$g" > "$logs/$g" 2>&1 & pids="$pids $!"; done
@@ -218,6 +218,15 @@ is "box image believes it too, msb in between" "$rc $(grep -c "^<pull>.*<--ca-ce
 rm "$HOME/.config/box/settings.json"; : > "$FAKE/calls"; run image
 is "without the file, box image is as it was" "$rc $(grep -c '^<run>' "$FAKE/calls") $(grep -cE '^<pull>|<--tls' "$FAKE/calls")" "0 1 0"
 ;;
+signs) # --- No line of Claude's own in a commit or a pull request
+mkdir -p "$FAKE/image-home/.claude"
+sed -n "s/^echo '\(.*\)' > \/home\/node\/.claude\/settings.json$/\1/p" "$root/.bin/lib/box-image.sh" > "$FAKE/image-home/.claude/settings.json"
+quiet='{"commit":"","pr":"","sessionUrl":false}'
+fresh; new_box claude hi; is "the image's settings turn off all three" "$rc $(jq -c .attribution "$g/home/node/.claude/settings.json")" "0 $quiet"
+fresh; settings <<< '{"claude":{"address":"https://models.example.com","variable":"ANTHROPIC_API_KEY","headers":["x-api-key"],"login":"box/claude-two","model":"m"}}'
+new_box claude hi; is "  beside a Mac's own address and model" "$rc $(jq -c '.attribution, .model' "$g/home/node/.claude/settings.json" | xargs -0)" "0 $quiet
+\"m\""
+;;
 refused) # --- Settings that can't be used: nothing is started
 fresh; : > "$FAKE/secret-conf"; mkdir -p "$HOME/.local/state/box"
 printf '%s\n' "vpn.example.com 10.1.2.3" "tail.example.com 100.85.1.2" "six.example.com fd12::1" "both.example.com 192.0.2.1" "both.example.com 192.168.1.4" > "$FAKE/dns"
@@ -252,6 +261,13 @@ is "its own branch" "$(git -C "$w" symbolic-ref --short HEAD)" "box/$id"
 is "full history" "$(git -C "$w" rev-list --count HEAD)" 2
 is "origin/main to diff against" "$(git -C "$w" rev-parse origin/main)" "$(git -C "$repo" rev-parse main)"
 is "commits carry his name" "$(git -C "$w" config user.name) $(git -C "$w" config user.email)" "Test Person test@example.invalid"
+# What git goes by before all settings, one typed with -c too. For each agent, and when it is back.
+whose() { grep -- '^<exec><-t>' "$FAKE/calls" | grep -oE '<GIT_[A-Z_]+=[^>]*>' | sort | tr -d '\n'; }
+him="<GIT_AUTHOR_EMAIL=test@example.invalid><GIT_AUTHOR_NAME=Test Person><GIT_COMMITTER_EMAIL=test@example.invalid><GIT_COMMITTER_NAME=Test Person>"
+is "  and so does the agent's environment" "$(whose)" "$him"
+git -C "$repo" config user.name Another; : > "$FAKE/calls"; run --resume "$id"; is "  the same when it is resumed" "$rc $(whose)" "0 $him"
+rm "$HOME/.local/state/box/$id/author"; : > "$FAKE/calls"; run --resume "$id"; is "  and a box from before that was kept still opens" "$rc $(whose)" "0 "
+git -C "$repo" config --unset user.name
 is "no bundle left inside" "$(ls "$g/in.bundle" 2>/dev/null)" ""
 if git -C "$w" fetch -q 2>/dev/null || git -C "$w" push -q origin HEAD 2>/dev/null; then bad "push and fetch fail"; else ok "push and fetch fail"; fi
 has "the agent has full rights and the box's id" "$(cat "$FAKE/agent")" "claude --dangerously-skip-permissions --session-id $id fix it"
