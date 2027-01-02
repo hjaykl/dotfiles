@@ -226,16 +226,19 @@ local function matches(a, b)
   return at
 end
 
--- All of both, and once what they share.
-local function union(a, b)
+-- All of both, and once what they share. Where they differ, the lines of `a` come
+-- first up to its row `late`, and after those of `b` from there.
+local function union(a, b, late)
   if #a == 0 or #b == 0 then return #a == 0 and b or a end
-  local at, out, last = matches(a, b), {}, 0
+  local at, out, from, last = matches(a, b), {}, 1, 0
   for i = 1, #a + 1 do
     if at[i] then
+      local cut = math.min(math.max(late, from), i)
+      vim.list_extend(out, a, from, cut - 1)
       vim.list_extend(out, b, last + 1, at[i] - 1)
-      last = at[i]
+      vim.list_extend(out, a, cut, i)
+      from, last = i + 1, at[i]
     end
-    table.insert(out, a[i])
   end
   return out
 end
@@ -253,16 +256,20 @@ local function merge(mine, base, theirs)
   for i = 1, #base + 1 do
     local to_m, to_t = in_mine[i], in_theirs[i]
     if to_m and to_t then
-      local typed, written = {}, {}
+      local typed, written, late = {}, {}, nil
       for row = m + 1, to_m - 1 do
-        if not gone_theirs[row] then table.insert(typed, mine[row]) end
+        if gone_theirs[row] then
+          late = #typed + 1 -- what was written in place of a line goes where that was
+        else
+          table.insert(typed, mine[row])
+        end
       end
       for row = t + 1, to_t - 1 do
         if not gone_mine[row] then table.insert(written, theirs[row]) end
       end
       -- Written above a line that was changed here: it stays above.
-      local above = #written > 0 and gone_mine[to_t - 1] and not gone_mine[t + 1]
-      vim.list_extend(out, above and union(typed, written) or union(written, typed))
+      if #written > 0 and gone_mine[to_t - 1] and not gone_mine[t + 1] then late = 1 end
+      vim.list_extend(out, union(typed, written, late or #typed + 1))
       table.insert(out, base[i])
       m, t = to_m, to_t
     end
@@ -606,6 +613,9 @@ vim.api.nvim_create_autocmd("FileType", {
     map("n", "gf", follow, "Follow the link")
     map("n", "<leader>x", step, "Add, tick or untick a step")
     map("n", "q", function() if float then close() else vim.cmd("close") end end, "Close the note")
+    -- U puts a line back by its row, and after `rebase` that row can hold a line
+    -- written from outside. What nvim remembers for it can't be cleared from here.
+    map("n", "U", function() vim.notify("No U in a note: u takes back your last change") end, "Off in a note")
     map("n", "j", "v:count ? 'j' : 'gj'", "Down", { expr = true })
     map("n", "k", "v:count ? 'k' : 'gk'", "Up", { expr = true })
     map("i", "<CR>", function()

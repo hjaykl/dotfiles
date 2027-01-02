@@ -110,6 +110,15 @@ def highlighted_after_a_merge(n):
 def undo_after_a_reload(n):
     n.write(OLD); n.keys(" n"); n.write(NEW, 1.8); same(n.shown(), NEW); n.keys("u"); same(n.disk(), NEW); same(n.shown(), NEW)
 
+def line_undo_after_a_reload(n):
+    n.write(OLD); n.keys(" n"); n.keys("GA mine\x1b"); n.write("# feat/x\n\nfirst\nold mine\n", 1.8); both(n, "first")
+    n.keys("U"); same(n.disk(), "# feat/x\n\nfirst\nold mine\n"); same(n.shown(), n.disk())
+    n.keys("u"); same(n.disk(), "# feat/x\n\nfirst\nold\n")
+
+def line_undo_after_a_merge(n):
+    n.write(OLD); n.keys(" n"); n.keys("GA mine"); n.write("# feat/x\n\nfirst\nold\n"); n.keys("\x1b")
+    same(n.disk(), "# feat/x\n\nfirst\nold mine\n"); n.keys("U"); same(n.disk(), "# feat/x\n\nfirst\nold mine\n"); same(n.shown(), n.disk()); n.keys("u"); same(n.disk(), "# feat/x\n\nfirst\nold\n")
+
 def undo_his_own_from_before(n):
     n.write(OLD); n.keys(" n"); n.keys("Gomine\x1b"); n.keys("ggOtop\x1b"); n.write("top\n" + OLD + "mine\nfirst\n", 1.8)
     both(n, "first"); n.keys("u"); same(n.disk(), OLD + "mine\nfirst\n"); n.keys("u"); same(n.disk(), OLD + "first\n")
@@ -150,7 +159,8 @@ def copied_untouched(n):
 
 CASES = [changed_while_closed, made_while_closed, made_while_open, changed_while_open, changed_while_typing,
          same_line_while_typing, typing_when_focus_returns, written_by_hand,
-         undo_after_a_merge, highlighted_after_a_merge, undo_after_a_reload, undo_his_own_from_before, undo_before_it_is_noticed,
+         undo_after_a_merge, highlighted_after_a_merge, undo_after_a_reload, line_undo_after_a_reload,
+         line_undo_after_a_merge, undo_his_own_from_before, undo_before_it_is_noticed,
          undo_after_reading_it_again, undo_after_it_was_closed, undo_in_a_new_note, same_edit_on_both_sides,
          a_long_history, written_untouched, copied_untouched]
 
